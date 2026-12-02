@@ -7,19 +7,13 @@ namespace EmojiGenerator
 {
     internal static class Program
     {
-        internal static readonly string BaseDirectory = AppDomain.CurrentDomain.BaseDirectory;
-        internal static readonly string AssetDirectory = Path.Combine(BaseDirectory, "img");
-        internal static readonly string DataDirectory = Path.Combine(
+        private static readonly string AssetDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "img");
+        private static readonly string DataDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EmojiGenerator");
 
         [STAThread]
-        private static void Main(string[] args)
+        private static void Main()
         {
-            if (args.Length > 0 && args[0].StartsWith("chrome-extension://", StringComparison.Ordinal))
-            {
-                BrowserHost.Run(args[0]);
-                return;
-            }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             try

@@ -71,19 +71,13 @@ namespace EmojiGenerator
 
         private Control CreateHeader()
         {
-            var header = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 3, RowCount = 1 };
+            var header = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 2, RowCount = 1 };
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 252));
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 116));
             header.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             header.Controls.Add(Theme.Label(Text, Theme.Title, Theme.Ink), 0, 0);
-            shortcut.Margin = new Padding(0, 0, 14, 0);
             shortcut.TextAlign = ContentAlignment.MiddleRight;
             header.Controls.Add(shortcut, 1, 0);
-            Button setup = Theme.Button("浏览器右键", false);
-            setup.Margin = new Padding(0, 10, 0, 12);
-            setup.Click += delegate { using (var browser = new BrowserSetup()) browser.ShowDialog(this); };
-            header.Controls.Add(setup, 2, 0);
             return header;
         }
 
