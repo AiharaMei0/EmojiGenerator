@@ -13,18 +13,14 @@ namespace EmojiGenerator
         private readonly Button deleteFont = Theme.Button("删除选中", false);
         private readonly Button renameImage = Theme.Button("重命名", false);
         private readonly Button renameFont = Theme.Button("重命名", false);
-        private readonly Button generate = Theme.Button("生成并复制", true);
         private readonly Label hint = Theme.Label("拖动列表项调整顺序。", Theme.Body, Theme.Muted);
-        private readonly bool hasText;
 
         internal Template SelectedTemplate { get { return images.SelectedItem as Template; } }
         internal Typeface SelectedFont { get { return fonts.SelectedItem as Typeface; } }
-        internal bool GenerateRequested { get; private set; }
 
-        internal LibraryDialog(Library library, Template selectedTemplate, Typeface selectedFont, bool hasText)
+        internal LibraryDialog(Library library, Template selectedTemplate, Typeface selectedFont)
         {
             this.library = library;
-            this.hasText = hasText;
             Text = "管理素材和字体";
             StartPosition = FormStartPosition.CenterParent;
             AutoScaleDimensions = new SizeF(96, 96);
@@ -48,9 +44,13 @@ namespace EmojiGenerator
             layout.SetColumnSpan(hint, 3);
             layout.Controls.Add(CreatePane("图片素材", images, "添加素材", renameImage, deleteImage, AddImage), 0, 1);
             layout.Controls.Add(CreatePane("字体", fonts, "添加字体", renameFont, deleteFont, AddFont), 2, 1);
-            Control footer = CreateFooter();
-            layout.Controls.Add(footer, 0, 2);
-            layout.SetColumnSpan(footer, 3);
+            Button close = Theme.Button("完成", false);
+            close.DialogResult = DialogResult.OK;
+            close.Dock = DockStyle.Right;
+            close.Width = 100;
+            close.Margin = new Padding(0, 11, 0, 0);
+            layout.Controls.Add(close, 2, 2);
+            CancelButton = close;
             Controls.Add(layout);
 
             images.SelectedIndexChanged += delegate { UpdateActions(); };
@@ -131,28 +131,6 @@ namespace EmojiGenerator
             return pane;
         }
 
-        private Control CreateFooter()
-        {
-            var row = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 11, 0, 0), ColumnCount = 4, RowCount = 1 };
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 86));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 8));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
-            var note = Theme.Label(hasText ? "使用主窗口中的文字。" : "在主窗口输入文字后即可生成。", Theme.Body, Theme.Muted);
-            row.Controls.Add(note, 0, 0);
-            Button close = Theme.Button("完成", false);
-            close.DialogResult = DialogResult.OK;
-            row.Controls.Add(close, 1, 0);
-            CancelButton = close;
-            generate.Click += delegate
-            {
-                GenerateRequested = true;
-                DialogResult = DialogResult.OK;
-            };
-            row.Controls.Add(generate, 3, 0);
-            return row;
-        }
-
         private void AddImage(object sender, EventArgs e)
         {
             Template selected = AssetImport.PickTemplate(this, library);
@@ -169,7 +147,6 @@ namespace EmojiGenerator
         {
             renameImage.Enabled = deleteImage.Enabled = SelectedTemplate != null && !SelectedTemplate.BuiltIn;
             renameFont.Enabled = deleteFont.Enabled = SelectedFont != null && !SelectedFont.BuiltIn;
-            generate.Enabled = hasText && SelectedTemplate != null && SelectedFont != null;
         }
 
         private bool Rename(LibraryEntry item)

@@ -46,10 +46,12 @@ namespace EmojiGenerator
             root.Controls.Add(CreateHeader(), 0, 0);
             Controls.Add(root);
 
-            const int defaultManageWidth = 138;
-            Button manage = Theme.Button("管理素材和字体", false);
+            const string manageFirstLine = "管理素材";
+            const int defaultManageWidth = 116;
+            Button manage = Theme.Button(manageFirstLine + "\r\n和字体", false);
+            manage.AccessibleName = "管理素材和字体";
             manage.Click += ManageLibrary;
-            int manageWidth = Math.Max(defaultManageWidth, TextRenderer.MeasureText(manage.Text, manage.Font).Width + 20);
+            int manageWidth = Math.Max(defaultManageWidth, TextRenderer.MeasureText(manageFirstLine, manage.Font).Width + 20);
 
             var columns = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 2, RowCount = 1 };
             columns.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 340 + manageWidth - defaultManageWidth));
@@ -121,7 +123,7 @@ namespace EmojiGenerator
             input.BorderStyle = BorderStyle.FixedSingle;
             editor.Controls.Add(input, 0, 7);
             editor.SetColumnSpan(input, 3);
-            Label keys = Theme.Label("Enter 换行   ·   Ctrl+Enter 生成", Theme.Body, Theme.Muted);
+            Label keys = Theme.Label("Enter 换行 · Ctrl+Enter 生成", Theme.Body, Theme.Muted);
             editor.Controls.Add(keys, 0, 8);
             editor.SetColumnSpan(keys, 3);
             editor.Controls.Add(generate, 0, 9);
@@ -214,12 +216,11 @@ namespace EmojiGenerator
         {
             var template = (Template)templates.SelectedItem;
             var font = (Typeface)fonts.SelectedItem;
-            using (var dialog = new LibraryDialog(library, template, font, !String.IsNullOrWhiteSpace(input.Text)))
+            using (var dialog = new LibraryDialog(library, template, font))
             {
                 bool confirmed = dialog.ShowDialog(this) == DialogResult.OK;
                 LoadPickers(confirmed ? dialog.SelectedTemplate : template, confirmed ? dialog.SelectedFont : font);
                 RefreshPreview();
-                if (dialog.GenerateRequested) GenerateAndCopy();
             }
         }
 
