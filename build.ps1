@@ -1,0 +1,28 @@
+$ErrorActionPreference = 'Stop'
+
+$compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (-not (Test-Path -LiteralPath $compiler)) {
+    $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
+}
+if (-not (Test-Path -LiteralPath $compiler)) {
+    throw 'The .NET Framework 4.x C# compiler is required.'
+}
+
+$output = Join-Path $PSScriptRoot 'dist'
+$assets = Join-Path $output 'img'
+New-Item -ItemType Directory -Force -Path $assets | Out-Null
+$sources = Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.cs' |
+    ForEach-Object { $_.FullName }
+$exe = Join-Path $output 'EmojiGenerator.exe'
+$manifest = Join-Path $PSScriptRoot 'src\app.manifest'
+
+& $compiler /nologo /target:winexe /optimize+ /codepage:65001 "/out:$exe" "/win32manifest:$manifest" `
+    /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.Linq.dll $sources
+if ($LASTEXITCODE -ne 0) {
+    throw 'Build failed.'
+}
+
+foreach ($image in 'Rem_happy.jpg', 'Rem_sad.jpg') {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "img\$image") -Destination $assets
+}
+Write-Output $exe
