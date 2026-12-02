@@ -15,6 +15,8 @@ namespace EmojiGenerator
         private readonly Label status = Theme.Label("", Theme.Body, Theme.Muted);
         private readonly Button generate = Theme.Button("生成并复制", true);
         private readonly Timer timer = new Timer { Interval = 180 };
+        private readonly Label shortcut = Theme.Label("", Theme.Body, Theme.Muted);
+        private readonly SelectionMenu selectionMenu;
         private RenderedImage result;
         private Bitmap original;
         private Template originalTemplate;
@@ -23,6 +25,7 @@ namespace EmojiGenerator
         internal MainForm(Library library)
         {
             this.library = library;
+            selectionMenu = new SelectionMenu(this, library, SetStatus);
             Text = "表情包生成器";
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleDimensions = new SizeF(96, 96);
@@ -39,7 +42,7 @@ namespace EmojiGenerator
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
-            root.Controls.Add(Theme.Label(Text, Theme.Title, Theme.Ink), 0, 0);
+            root.Controls.Add(CreateHeader(), 0, 0);
             Controls.Add(root);
 
             var columns = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 2, RowCount = 1 };
@@ -64,6 +67,24 @@ namespace EmojiGenerator
             RefreshPreview();
             if (library.StartupIssues.Count > 0) SetStatus(String.Join(" ", library.StartupIssues), true);
             Shown += delegate { input.Focus(); };
+        }
+
+        private Control CreateHeader()
+        {
+            var header = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 3, RowCount = 1 };
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 252));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 116));
+            header.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            header.Controls.Add(Theme.Label(Text, Theme.Title, Theme.Ink), 0, 0);
+            shortcut.Margin = new Padding(0, 0, 14, 0);
+            shortcut.TextAlign = ContentAlignment.MiddleRight;
+            header.Controls.Add(shortcut, 1, 0);
+            Button setup = Theme.Button("浏览器右键", false);
+            setup.Margin = new Padding(0, 10, 0, 12);
+            setup.Click += delegate { using (var browser = new BrowserSetup()) browser.ShowDialog(this); };
+            header.Controls.Add(setup, 2, 0);
+            return header;
         }
 
         private Control CreateEditor()
@@ -255,11 +276,36 @@ namespace EmojiGenerator
             return base.ProcessCmdKey(ref message, keyData);
         }
 
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            shortcut.Text = SelectionMenu.Register(Handle)
+                ? "桌面选中文字后按 Ctrl+Alt+E"
+                : "Ctrl+Alt+E 当前不可用";
+        }
+
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            SelectionMenu.Unregister(Handle);
+            base.OnHandleDestroyed(e);
+        }
+
+        protected override void WndProc(ref Message message)
+        {
+            if (message.Msg == SelectionMenu.HotkeyMessage && message.WParam.ToInt32() == SelectionMenu.HotkeyId)
+            {
+                selectionMenu.OpenAtCursor();
+                return;
+            }
+            base.WndProc(ref message);
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
                 timer.Dispose();
+                selectionMenu.Dispose();
                 preview.Picture = null;
                 if (result != null) result.Dispose();
                 if (original != null) original.Dispose();

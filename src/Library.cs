@@ -12,6 +12,7 @@ namespace EmojiGenerator
 {
     internal sealed class Template
     {
+        internal string Id { get { return Path.GetFileNameWithoutExtension(ImagePath); } }
         internal readonly string Name;
         internal readonly string ImagePath;
         internal readonly RectangleF Bubble;
@@ -36,12 +37,14 @@ namespace EmojiGenerator
 
     internal sealed class Typeface
     {
+        internal readonly string Id;
         internal readonly string Name;
         internal readonly FontFamily Family;
         private readonly FontStyle style;
 
-        internal Typeface(string name, FontFamily family)
+        internal Typeface(string id, string name, FontFamily family)
         {
+            Id = id;
             Name = name;
             Family = family;
             foreach (FontStyle candidate in new[] { FontStyle.Regular, FontStyle.Bold, FontStyle.Italic, FontStyle.Bold | FontStyle.Italic })
@@ -71,13 +74,13 @@ namespace EmojiGenerator
         {
             templateDirectory = Path.Combine(userDirectory, "Templates");
             fontDirectory = Path.Combine(userDirectory, "Fonts");
-            AddBuiltInTemplate(assetDirectory, "Rem_happy.jpg", "蕾姆 · 开心", 27);
-            AddBuiltInTemplate(assetDirectory, "Rem_sad.jpg", "蕾姆 · 难过", 24);
+            AddBuiltInTemplate(assetDirectory, "Rem_happy.jpg", "蕾姆·开心", 27);
+            AddBuiltInTemplate(assetDirectory, "Rem_sad.jpg", "蕾姆·难过", 24);
             AddInstalledFont("楷体", "KaiTi");
             AddInstalledFont("宋体", "SimSun");
             AddInstalledFont("黑体", "SimHei");
             if (Fonts.Count == 0)
-                Fonts.Add(new Typeface("系统默认", FontFamily.GenericSansSerif));
+                Fonts.Add(new Typeface("default", "系统默认", FontFamily.GenericSansSerif));
 
             foreach (string file in Files(templateDirectory, "*.xml"))
             {
@@ -111,7 +114,7 @@ namespace EmojiGenerator
 
         private void AddInstalledFont(string displayName, string familyName)
         {
-            try { Fonts.Add(new Typeface(displayName, new FontFamily(familyName))); }
+            try { Fonts.Add(new Typeface(familyName, displayName, new FontFamily(familyName))); }
             catch (ArgumentException)
             {
                 StartupIssues.Add("Windows 缺少" + displayName + "，可通过「添加字体」导入字体文件。");
@@ -198,7 +201,8 @@ namespace EmojiGenerator
                 {
                     string name = family.GetName(CultureInfo.GetCultureInfo("zh-CN").LCID);
                     if (String.IsNullOrWhiteSpace(name)) name = family.Name;
-                    fonts.Add(new Typeface(name + "（导入）", family));
+                    string id = Path.GetFileNameWithoutExtension(file) + "/" + family.Name;
+                    fonts.Add(new Typeface(id, name + "（导入）", family));
                 }
                 if (fonts.Count == 0) throw new InvalidDataException("当前 Windows 无法加载这个字体文件。");
                 importedFonts.Add(collection);
