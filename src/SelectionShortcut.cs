@@ -9,16 +9,9 @@ namespace EmojiGenerator
 {
     internal sealed class SelectionShortcut
     {
-        internal const int HotkeyMessage = 0x0312;
-        internal const int HotkeyId = 1;
         private readonly MainForm owner;
         private readonly Action<string, bool> report;
         private bool running;
-
-        [DllImport("user32.dll")]
-        private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
-        [DllImport("user32.dll")]
-        private static extern bool UnregisterHotKey(IntPtr window, int id);
 
         internal SelectionShortcut(MainForm owner, Action<string, bool> report)
         {
@@ -26,17 +19,7 @@ namespace EmojiGenerator
             this.report = report;
         }
 
-        internal static bool Register(IntPtr window)
-        {
-            const uint alt = 0x0001;
-            const uint control = 0x0002;
-            const uint noRepeat = 0x4000;
-            return RegisterHotKey(window, HotkeyId, alt | control | noRepeat, (uint)Keys.E);
-        }
-
-        internal static void Unregister(IntPtr window) { UnregisterHotKey(window, HotkeyId); }
-
-        internal async void Replace(Template template, Typeface font)
+        internal async void Replace(Template template, Typeface font, Keys triggerKey)
         {
             if (running) return;
             running = true;
@@ -44,7 +27,7 @@ namespace EmojiGenerator
             {
                 if (template == null || font == null)
                     throw new InvalidOperationException("请先在主窗口选择图片和字体。");
-                var target = SelectionInput.Target.Capture();
+                var target = SelectionInput.Target.Capture(triggerKey);
                 if (target == null || target.Window == owner.Handle)
                     throw new InvalidOperationException("请在要插入图片的输入框中选中文字。");
 

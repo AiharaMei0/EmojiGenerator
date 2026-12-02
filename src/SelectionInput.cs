@@ -8,30 +8,32 @@ namespace EmojiGenerator
 {
     internal static class SelectionInput
     {
-        private static readonly Keys[] ShortcutKeys = { Keys.ControlKey, Keys.Menu, Keys.ShiftKey, Keys.LWin, Keys.RWin, Keys.E };
+        private static readonly Keys[] Modifiers = { Keys.ControlKey, Keys.Menu, Keys.ShiftKey, Keys.LWin, Keys.RWin };
 
         internal sealed class Target
         {
             internal readonly IntPtr Window;
+            internal readonly Keys TriggerKey;
             private readonly IntPtr control;
 
-            private Target(IntPtr window, IntPtr control)
+            private Target(IntPtr window, IntPtr control, Keys triggerKey)
             {
                 Window = window;
                 this.control = control;
+                TriggerKey = triggerKey;
             }
 
-            internal static Target Capture()
+            internal static Target Capture(Keys triggerKey)
             {
                 IntPtr window = GetForegroundWindow();
                 IntPtr focus = FocusedControl(window);
-                return focus == IntPtr.Zero ? null : new Target(window, focus);
+                return focus == IntPtr.Zero ? null : new Target(window, focus, triggerKey);
             }
 
             internal void EnsureCurrent()
             {
                 if (FocusedControl(Window) != control)
-                    throw new InvalidOperationException("焦点已变化。请重新选中文字后按 Ctrl+Alt+E。");
+                    throw new InvalidOperationException("焦点已变化。请重新选中文字，再按主窗口显示的快捷键。");
             }
         }
 
@@ -59,7 +61,7 @@ namespace EmojiGenerator
         internal static async Task WaitForReadyAsync(Target target)
         {
             var wait = Stopwatch.StartNew();
-            while (KeysHeld())
+            while (KeysHeld(target))
             {
                 target.EnsureCurrent();
                 if (wait.ElapsedMilliseconds >= 900)
@@ -103,9 +105,10 @@ namespace EmojiGenerator
             SendShortcut(target, Keys.V, "图片已复制。可在原选区按 Ctrl+V 粘贴。");
         }
 
-        private static bool KeysHeld()
+        private static bool KeysHeld(Target target)
         {
-            return Array.Exists(ShortcutKeys, key => (GetAsyncKeyState((int)key) & 0x8000) != 0);
+            return (GetAsyncKeyState((int)target.TriggerKey) & 0x8000) != 0 ||
+                Array.Exists(Modifiers, key => (GetAsyncKeyState((int)key) & 0x8000) != 0);
         }
 
         private static void SendShortcut(Target target, Keys key, string error)
@@ -113,7 +116,7 @@ namespace EmojiGenerator
             var input = new[] { Key(Keys.ControlKey, false), Key(key, false), Key(key, true), Key(Keys.ControlKey, true) };
             int size = Marshal.SizeOf(typeof(Input));
             target.EnsureCurrent();
-            if (KeysHeld()) throw new InvalidOperationException("请松开按键后再试。");
+            if (KeysHeld(target)) throw new InvalidOperationException("请松开按键后再试。");
             uint sent = SendInput((uint)input.Length, input, size);
             if (sent == input.Length) return;
             if (sent > 0) SendInput(2, new[] { Key(key, true), Key(Keys.ControlKey, true) }, size);

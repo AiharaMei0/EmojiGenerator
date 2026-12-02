@@ -88,6 +88,7 @@ namespace EmojiGenerator
         internal readonly IReadOnlyList<Template> Templates;
         internal readonly IReadOnlyList<Typeface> Fonts;
         internal readonly List<string> StartupIssues = new List<string>();
+        internal readonly string UserDirectory;
         private readonly string templateDirectory;
         private readonly string fontDirectory;
         private readonly string settingsPath;
@@ -98,6 +99,7 @@ namespace EmojiGenerator
 
         internal Library(string assetDirectory, string userDirectory)
         {
+            UserDirectory = userDirectory;
             Templates = templates.AsReadOnly();
             Fonts = fonts.AsReadOnly();
             templateDirectory = Path.Combine(userDirectory, "Templates");
