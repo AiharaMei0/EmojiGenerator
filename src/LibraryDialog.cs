@@ -9,8 +9,8 @@ namespace EmojiGenerator
         private readonly Library library;
         private readonly LibraryList images = new LibraryList("图片素材列表");
         private readonly LibraryList fonts = new LibraryList("字体列表");
-        private readonly Button deleteImage = Theme.Button("删除选中", false);
-        private readonly Button deleteFont = Theme.Button("删除选中", false);
+        private readonly Button deleteImage = Theme.Button("删除", false);
+        private readonly Button deleteFont = Theme.Button("删除", false);
         private readonly Button renameImage = Theme.Button("重命名", false);
         private readonly Button renameFont = Theme.Button("重命名", false);
         private readonly Label hint = Theme.Label("拖动列表项调整顺序。", Theme.Body, Theme.Muted);
@@ -42,8 +42,8 @@ namespace EmojiGenerator
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 53));
             layout.Controls.Add(hint, 0, 0);
             layout.SetColumnSpan(hint, 3);
-            layout.Controls.Add(CreatePane("图片素材", images, "添加素材", renameImage, deleteImage, AddImage), 0, 1);
-            layout.Controls.Add(CreatePane("字体", fonts, "添加字体", renameFont, deleteFont, AddFont), 2, 1);
+            layout.Controls.Add(CreatePane("图片素材", images, "添加", renameImage, deleteImage, AddImage), 0, 1);
+            layout.Controls.Add(CreatePane("字体", fonts, "添加", renameFont, deleteFont, AddFont), 2, 1);
             Button close = Theme.Button("完成", false);
             close.DialogResult = DialogResult.OK;
             close.Dock = DockStyle.Right;
