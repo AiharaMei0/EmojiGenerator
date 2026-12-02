@@ -294,7 +294,7 @@ namespace EmojiGenerator
         {
             if (message.Msg == SelectionMenu.HotkeyMessage && message.WParam.ToInt32() == SelectionMenu.HotkeyId)
             {
-                selectionMenu.OpenAtCursor();
+                selectionMenu.OpenNearSelection();
                 return;
             }
             base.WndProc(ref message);

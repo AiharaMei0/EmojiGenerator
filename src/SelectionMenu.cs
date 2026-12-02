@@ -15,7 +15,10 @@ namespace EmojiGenerator
         private readonly MainForm owner;
         private readonly Library library;
         private readonly Action<string, bool> report;
-        private readonly ContextMenuStrip menu = new ContextMenuStrip { Font = Theme.Body };
+        private readonly Font menuFont = new Font(Theme.Body.FontFamily, 14f);
+        private readonly ContextMenuStrip menu = new ContextMenuStrip();
+        private readonly SelectionAnchor anchor = new SelectionAnchor();
+        private readonly float scale;
         private bool reading;
 
         [DllImport("user32.dll")]
@@ -28,6 +31,9 @@ namespace EmojiGenerator
             this.owner = owner;
             this.library = library;
             this.report = report;
+            using (Graphics graphics = Graphics.FromHwnd(IntPtr.Zero))
+                scale = graphics.DpiX / 96f;
+            StyleMenu(menu);
         }
 
         internal static bool Register(IntPtr window)
@@ -40,36 +46,60 @@ namespace EmojiGenerator
 
         internal static void Unregister(IntPtr window) { UnregisterHotKey(window, HotkeyId); }
 
-        internal void OpenAtCursor()
+        internal void OpenNearSelection()
         {
             if (reading || menu.Visible) return;
             reading = true;
-            Point position = Cursor.Position;
             IntPtr foreground = SelectionCopy.GetForegroundWindow();
             if (foreground == IntPtr.Zero) { reading = false; return; }
+            Rectangle fallback = anchor.Resolve(foreground, Cursor.Position, Pixels(24));
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string text;
-                try { text = ReadSelection(AutomationElement.FocusedElement); }
+                Rectangle bounds = Rectangle.Empty;
+                try { text = ReadSelection(AutomationElement.FocusedElement, out bounds); }
                 catch (ElementNotAvailableException) { text = ""; }
                 catch (InvalidOperationException) { text = ""; }
                 catch (COMException) { text = ""; }
                 catch (UnauthorizedAccessException) { text = ""; }
                 try
                 {
-                    owner.BeginInvoke((MethodInvoker)delegate
-                    {
-                        reading = false;
-                        if (SelectionCopy.GetForegroundWindow() == foreground) ShowMenu(text, position, foreground);
+                    owner.BeginInvoke((MethodInvoker)delegate {
+                        CompleteSelection(text, bounds.IsEmpty ? fallback : bounds, foreground);
                     });
                 }
                 catch (InvalidOperationException) { }
             });
         }
 
-        private static string ReadSelection(AutomationElement focused)
+        private async void CompleteSelection(string text, Rectangle bounds, IntPtr foreground)
+        {
+            try
+            {
+                if (SelectionCopy.GetForegroundWindow() != foreground) return;
+                uint? sequence = null;
+                if (text != null && String.IsNullOrWhiteSpace(text))
+                {
+                    SelectionCopy.Result copy = await SelectionCopy.ReadAsync(foreground);
+                    if (copy == null || owner.IsDisposed) return;
+                    text = copy.Text;
+                    sequence = copy.Sequence;
+                }
+                if (SelectionCopy.GetForegroundWindow() == foreground)
+                    ShowMenu(text, bounds, sequence, null);
+            }
+            catch (Exception error)
+            {
+                if (!owner.IsDisposed && SelectionCopy.GetForegroundWindow() == foreground)
+                    ShowMenu(null, bounds, null, error.Message);
+            }
+            finally { reading = false; }
+        }
+
+        private static string ReadSelection(AutomationElement focused, out Rectangle bounds)
         {
             const int limit = BubbleRenderer.TextLimit + 1;
+            bounds = Rectangle.Empty;
             for (int depth = 0; focused != null && depth < 12; depth++)
             {
                 if (focused.Current.IsPassword) return null;
@@ -87,6 +117,8 @@ namespace EmojiGenerator
                         if (String.IsNullOrEmpty(part)) continue;
                         if (text.Length != 0) text.Append('\n');
                         text.Append(part);
+                        Rectangle visible = VisibleTextBounds(range);
+                        if (!visible.IsEmpty) bounds = visible;
                     }
                     return text.ToString();
                 }
@@ -96,49 +128,104 @@ namespace EmojiGenerator
             return "";
         }
 
-        private void ShowMenu(string text, Point position, IntPtr source)
+        private static Rectangle VisibleTextBounds(System.Windows.Automation.Text.TextPatternRange range)
+        {
+            Rectangle result = Rectangle.Empty;
+            try
+            {
+                foreach (var rect in range.GetBoundingRectangles())
+                    if (rect.Width >= 1 && rect.Height >= 1)
+                        result = Rectangle.Ceiling(new RectangleF((float)rect.X, (float)rect.Y, (float)rect.Width, (float)rect.Height));
+            }
+            catch (ElementNotAvailableException) { }
+            catch (InvalidOperationException) { }
+            catch (COMException) { }
+            return result;
+        }
+
+        private int Pixels(int value) { return (int)Math.Round(value * scale); }
+
+        private void StyleMenu(ToolStripDropDownMenu popup)
+        {
+            popup.Font = menuFont;
+            popup.ShowImageMargin = false;
+            popup.ShowCheckMargin = false;
+            popup.MinimumSize = new Size(Pixels(164), 0);
+        }
+
+        private ToolStripMenuItem MenuItem(string name)
+        {
+            Size label = TextRenderer.MeasureText(name, menuFont);
+            return new ToolStripMenuItem(name)
+            {
+                Font = menuFont,
+                Padding = new Padding(Pixels(10), 0, Pixels(12), 0),
+                AutoSize = false,
+                Size = new Size(Math.Max(Pixels(162), label.Width + Pixels(38)), Math.Max(Pixels(40), label.Height + Pixels(12)))
+            };
+        }
+
+        private void ShowMenu(string text, Rectangle bounds, uint? sourceSequence, string error)
         {
             while (menu.Items.Count > 0) menu.Items[0].Dispose();
-            if (text == null)
-                menu.Items.Add(new ToolStripMenuItem("密码输入框不支持生成表情") { Enabled = false });
-            else if (text.Length > BubbleRenderer.TextLimit)
-                menu.Items.Add(new ToolStripMenuItem("选中文字太长，请缩短后重试") { Enabled = false });
-            else if (library.Templates.Count == 0)
-                menu.Items.Add(new ToolStripMenuItem("请先在主窗口添加图片素材") { Enabled = false });
+            string notice = error;
+            if (notice == null)
+            {
+                if (text == null) notice = "密码输入框不支持生成表情";
+                else if (text.Length > BubbleRenderer.TextLimit) notice = "选中文字太长，请缩短后重试";
+                else if (library.Templates.Count == 0) notice = "请先在主窗口添加图片素材";
+            }
+
+            if (notice != null)
+            {
+                ToolStripMenuItem item = MenuItem(notice);
+                item.Enabled = false;
+                menu.Items.Add(item);
+            }
             else
             {
-                var root = new ToolStripMenuItem("生成表情");
+                var root = MenuItem("生成表情");
+                StyleMenu((ToolStripDropDownMenu)root.DropDown);
                 foreach (Template template in library.Templates)
                 {
-                    var image = new ToolStripMenuItem(template.Name);
+                    var image = MenuItem(template.Name);
+                    StyleMenu((ToolStripDropDownMenu)image.DropDown);
                     foreach (Typeface font in library.Fonts)
                     {
-                        var option = new ToolStripMenuItem(font.Name);
-                        option.Click += delegate { Generate(template, font, text, source); };
+                        var option = MenuItem(font.Name);
+                        option.Click += delegate { Generate(template, font, text, sourceSequence); };
                         image.DropDownItems.Add(option);
                     }
                     root.DropDownItems.Add(image);
                 }
                 menu.Items.Add(root);
             }
-            menu.Show(position);
+            menu.PerformLayout();
+            Rectangle workArea = Screen.FromRectangle(bounds).WorkingArea;
+            menu.Show(PlaceBeside(bounds, menu.GetPreferredSize(Size.Empty), workArea, Pixels(9)));
         }
 
-        private async void Generate(Template template, Typeface font, string text, IntPtr source)
+        private static Point PlaceBeside(Rectangle text, Size popup, Rectangle work, int gap)
         {
-            if (reading) return;
-            reading = true;
+            int x = text.Right + gap;
+            int y = text.Top;
+            if (x + popup.Width > work.Right)
+            {
+                x = text.Left - gap - popup.Width;
+                if (x < work.Left)
+                {
+                    x = text.Left;
+                    y = text.Bottom + gap + popup.Height <= work.Bottom ? text.Bottom + gap : text.Top - gap - popup.Height;
+                }
+            }
+            return new Point(Math.Max(work.Left, Math.Min(x, work.Right - popup.Width)),
+                Math.Max(work.Top, Math.Min(y, work.Bottom - popup.Height)));
+        }
+
+        private void Generate(Template template, Typeface font, string text, uint? sourceSequence)
+        {
             try
             {
-                uint? sourceSequence = null;
-                if (String.IsNullOrWhiteSpace(text))
-                {
-                    menu.Close(ToolStripDropDownCloseReason.ItemClicked);
-                    SelectionCopy.Result selection = await SelectionCopy.ReadAsync(source, owner.Handle);
-                    if (owner.IsDisposed) return;
-                    text = selection.Text;
-                    sourceSequence = selection.Sequence;
-                }
                 using (RenderedImage result = BubbleRenderer.Render(template, font, text))
                     ImageClipboard.Copy(owner.Handle, result.Bitmap, sourceSequence);
                 report("已复制图片。按 Ctrl+V 粘贴。", false);
@@ -148,9 +235,13 @@ namespace EmojiGenerator
                 if (!owner.IsDisposed)
                     MessageBox.Show(error.Message, "生成表情", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
-            finally { reading = false; }
         }
 
-        public void Dispose() { menu.Dispose(); }
+        public void Dispose()
+        {
+            anchor.Dispose();
+            menu.Dispose();
+            menuFont.Dispose();
+        }
     }
 }
