@@ -22,8 +22,6 @@ namespace EmojiGenerator
         private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
         [DllImport("user32.dll")]
         private static extern bool UnregisterHotKey(IntPtr window, int id);
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetForegroundWindow();
 
         internal SelectionMenu(MainForm owner, Library library, Action<string, bool> report)
         {
@@ -47,7 +45,8 @@ namespace EmojiGenerator
             if (reading || menu.Visible) return;
             reading = true;
             Point position = Cursor.Position;
-            IntPtr foreground = GetForegroundWindow();
+            IntPtr foreground = SelectionCopy.GetForegroundWindow();
+            if (foreground == IntPtr.Zero) { reading = false; return; }
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string text;
@@ -61,7 +60,7 @@ namespace EmojiGenerator
                     owner.BeginInvoke((MethodInvoker)delegate
                     {
                         reading = false;
-                        if (GetForegroundWindow() == foreground) ShowMenu(text, position);
+                        if (SelectionCopy.GetForegroundWindow() == foreground) ShowMenu(text, position, foreground);
                     });
                 }
                 catch (InvalidOperationException) { }
@@ -73,7 +72,7 @@ namespace EmojiGenerator
             const int limit = BubbleRenderer.TextLimit + 1;
             for (int depth = 0; focused != null && depth < 12; depth++)
             {
-                if (focused.Current.IsPassword) return "";
+                if (focused.Current.IsPassword) return null;
                 object value;
                 if (focused.TryGetCurrentPattern(TextPattern.Pattern, out value))
                 {
@@ -97,14 +96,13 @@ namespace EmojiGenerator
             return "";
         }
 
-        private void ShowMenu(string text, Point position)
+        private void ShowMenu(string text, Point position, IntPtr source)
         {
             while (menu.Items.Count > 0) menu.Items[0].Dispose();
-            string trimmed = text.Trim();
-            if (text.Length > BubbleRenderer.TextLimit)
+            if (text == null)
+                menu.Items.Add(new ToolStripMenuItem("密码输入框不支持生成表情") { Enabled = false });
+            else if (text.Length > BubbleRenderer.TextLimit)
                 menu.Items.Add(new ToolStripMenuItem("选中文字太长，请缩短后重试") { Enabled = false });
-            else if (trimmed.Length == 0)
-                menu.Items.Add(new ToolStripMenuItem("当前窗口没有可读取的选中文字") { Enabled = false });
             else if (library.Templates.Count == 0)
                 menu.Items.Add(new ToolStripMenuItem("请先在主窗口添加图片素材") { Enabled = false });
             else
@@ -116,7 +114,7 @@ namespace EmojiGenerator
                     foreach (Typeface font in library.Fonts)
                     {
                         var option = new ToolStripMenuItem(font.Name);
-                        option.Click += delegate { Generate(template, font, trimmed); };
+                        option.Click += delegate { Generate(template, font, text, source); };
                         image.DropDownItems.Add(option);
                     }
                     root.DropDownItems.Add(image);
@@ -126,18 +124,31 @@ namespace EmojiGenerator
             menu.Show(position);
         }
 
-        private void Generate(Template template, Typeface font, string text)
+        private async void Generate(Template template, Typeface font, string text, IntPtr source)
         {
+            if (reading) return;
+            reading = true;
             try
             {
+                uint? sourceSequence = null;
+                if (String.IsNullOrWhiteSpace(text))
+                {
+                    menu.Close(ToolStripDropDownCloseReason.ItemClicked);
+                    SelectionCopy.Result selection = await SelectionCopy.ReadAsync(source, owner.Handle);
+                    if (owner.IsDisposed) return;
+                    text = selection.Text;
+                    sourceSequence = selection.Sequence;
+                }
                 using (RenderedImage result = BubbleRenderer.Render(template, font, text))
-                    ImageClipboard.Copy(owner.Handle, result.Bitmap);
+                    ImageClipboard.Copy(owner.Handle, result.Bitmap, sourceSequence);
                 report("已复制图片。按 Ctrl+V 粘贴。", false);
             }
             catch (Exception error)
             {
-                MessageBox.Show(error.Message, "生成表情", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (!owner.IsDisposed)
+                    MessageBox.Show(error.Message, "生成表情", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
+            finally { reading = false; }
         }
 
         public void Dispose() { menu.Dispose(); }

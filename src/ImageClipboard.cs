@@ -19,6 +19,8 @@ namespace EmojiGenerator
         private static extern bool CloseClipboard();
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool EmptyClipboard();
+        [DllImport("user32.dll")]
+        internal static extern uint GetClipboardSequenceNumber();
         [DllImport("user32.dll", SetLastError = true)]
         private static extern IntPtr SetClipboardData(uint format, IntPtr data);
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -32,7 +34,7 @@ namespace EmojiGenerator
         [DllImport("kernel32.dll")]
         private static extern IntPtr GlobalFree(IntPtr memory);
 
-        internal static void Copy(IntPtr owner, Bitmap image)
+        internal static void Copy(IntPtr owner, Bitmap image, uint? sourceSequence = null)
         {
             uint pngFormat = RegisterClipboardFormat("PNG");
             IntPtr png = IntPtr.Zero;
@@ -48,6 +50,8 @@ namespace EmojiGenerator
                 }
                 try
                 {
+                    if (sourceSequence.HasValue && GetClipboardSequenceNumber() != sourceSequence.Value)
+                        throw new InvalidOperationException("剪贴板内容已变化，请重新生成。");
                     if (!EmptyClipboard()) throw new Win32Exception(Marshal.GetLastWin32Error());
                     bool wrotePng = png != IntPtr.Zero && SetClipboardData(pngFormat, png) != IntPtr.Zero;
                     if (wrotePng) png = IntPtr.Zero;
