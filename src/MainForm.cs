@@ -46,11 +46,16 @@ namespace EmojiGenerator
             root.Controls.Add(CreateHeader(), 0, 0);
             Controls.Add(root);
 
+            const int defaultManageWidth = 138;
+            Button manage = Theme.Button("管理素材和字体", false);
+            manage.Click += ManageLibrary;
+            int manageWidth = Math.Max(defaultManageWidth, TextRenderer.MeasureText(manage.Text, manage.Font).Width + 20);
+
             var columns = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 2, RowCount = 1 };
-            columns.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 340));
+            columns.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 340 + manageWidth - defaultManageWidth));
             columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             columns.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            columns.Controls.Add(CreateEditor(), 0, 0);
+            columns.Controls.Add(CreateEditor(manage, manageWidth), 0, 0);
             columns.Controls.Add(CreatePreview(), 1, 0);
             root.Controls.Add(columns, 0, 1);
             root.Controls.Add(status, 0, 2);
@@ -70,37 +75,40 @@ namespace EmojiGenerator
 
         private Control CreateHeader()
         {
-            var header = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 3, RowCount = 1 };
+            var header = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 2, RowCount = 1 };
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 252));
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
             header.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             header.Controls.Add(Theme.Label(Text, Theme.Title, Theme.Ink), 0, 0);
             shortcut.TextAlign = ContentAlignment.MiddleRight;
-            shortcut.Margin = new Padding(0, 0, 12, 0);
             header.Controls.Add(shortcut, 1, 0);
-            Button manage = Theme.Button("管理素材和字体", false);
-            manage.Margin = new Padding(0, 10, 0, 12);
-            manage.Click += ManageLibrary;
-            header.Controls.Add(manage, 2, 0);
             return header;
         }
 
-        private Control CreateEditor()
+        private Control CreateEditor(Button manage, int manageWidth)
         {
             var editor = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 16, 0),
-                BackColor = Color.White, Padding = new Padding(20, 15, 20, 18), ColumnCount = 1, RowCount = 10 };
+                BackColor = Color.White, Padding = new Padding(20, 15, 20, 18), ColumnCount = 3, RowCount = 10 };
             editor.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            editor.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 10));
+            editor.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, manageWidth));
             foreach (int height in new[] { 27, 35, 11, 27, 35, 13, 30 })
                 editor.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
             editor.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             editor.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
             editor.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
             editor.Controls.Add(Theme.Label("图片素材", Theme.Heading, Theme.Ink), 0, 0);
-            editor.Controls.Add(PickerRow(templates, "添加素材", AddTemplate), 0, 1);
+            editor.Controls.Add(templates, 0, 1);
             editor.Controls.Add(Theme.Label("字体", Theme.Heading, Theme.Ink), 0, 3);
-            editor.Controls.Add(PickerRow(fonts, "添加字体", ImportFont), 0, 4);
-            editor.Controls.Add(Theme.Label("气泡文字", Theme.Heading, Theme.Ink), 0, 6);
+            editor.Controls.Add(fonts, 0, 4);
+
+            manage.Margin = new Padding(0, 0, 0, 9);
+            editor.Controls.Add(manage, 2, 1);
+            editor.SetRowSpan(manage, 4);
+
+            Label textLabel = Theme.Label("气泡文字", Theme.Heading, Theme.Ink);
+            editor.Controls.Add(textLabel, 0, 6);
+            editor.SetColumnSpan(textLabel, 3);
 
             input.AccessibleName = "气泡文字";
             input.Multiline = true;
@@ -112,23 +120,13 @@ namespace EmojiGenerator
             input.BackColor = Theme.Background;
             input.BorderStyle = BorderStyle.FixedSingle;
             editor.Controls.Add(input, 0, 7);
-            editor.Controls.Add(Theme.Label("Enter 换行   ·   Ctrl+Enter 生成", Theme.Body, Theme.Muted), 0, 8);
+            editor.SetColumnSpan(input, 3);
+            Label keys = Theme.Label("Enter 换行   ·   Ctrl+Enter 生成", Theme.Body, Theme.Muted);
+            editor.Controls.Add(keys, 0, 8);
+            editor.SetColumnSpan(keys, 3);
             editor.Controls.Add(generate, 0, 9);
+            editor.SetColumnSpan(generate, 3);
             return editor;
-        }
-
-        private static Control PickerRow(ComboBox picker, string label, EventHandler action)
-        {
-            var row = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 3, RowCount = 1 };
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 8));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));
-            row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            var button = Theme.Button(label, false);
-            button.Click += action;
-            row.Controls.Add(picker, 0, 0);
-            row.Controls.Add(button, 2, 0);
-            return row;
         }
 
         private Control CreatePreview()
@@ -210,18 +208,6 @@ namespace EmojiGenerator
         {
             status.Text = message;
             status.ForeColor = error ? Theme.Error : Theme.Muted;
-        }
-
-        private void AddTemplate(object sender, EventArgs e)
-        {
-            Template selected = AssetImport.PickTemplate(this, library);
-            if (selected != null) LoadPicker(templates, library.Templates, selected);
-        }
-
-        private void ImportFont(object sender, EventArgs e)
-        {
-            Typeface selected = AssetImport.PickFont(this, library);
-            if (selected != null) LoadPicker(fonts, library.Fonts, selected);
         }
 
         private void ManageLibrary(object sender, EventArgs e)
