@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -55,9 +56,7 @@ namespace EmojiGenerator
             root.Controls.Add(status, 0, 2);
 
             metrics.TextAlign = ContentAlignment.MiddleRight;
-            foreach (Template template in library.Templates) templates.Items.Add(template);
-            LoadFonts(library.Fonts[0]);
-            if (templates.Items.Count > 0) templates.SelectedIndex = 0;
+            LoadPickers(null, null);
             templates.SelectedIndexChanged += SchedulePreview;
             fonts.SelectedIndexChanged += SchedulePreview;
             input.TextChanged += SchedulePreview;
@@ -71,13 +70,19 @@ namespace EmojiGenerator
 
         private Control CreateHeader()
         {
-            var header = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 2, RowCount = 1 };
+            var header = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 3, RowCount = 1 };
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 252));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
             header.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             header.Controls.Add(Theme.Label(Text, Theme.Title, Theme.Ink), 0, 0);
             shortcut.TextAlign = ContentAlignment.MiddleRight;
+            shortcut.Margin = new Padding(0, 0, 12, 0);
             header.Controls.Add(shortcut, 1, 0);
+            Button manage = Theme.Button("管理素材和字体", false);
+            manage.Margin = new Padding(0, 10, 0, 12);
+            manage.Click += ManageLibrary;
+            header.Controls.Add(manage, 2, 0);
             return header;
         }
 
@@ -209,46 +214,46 @@ namespace EmojiGenerator
 
         private void AddTemplate(object sender, EventArgs e)
         {
-            using (var picker = new OpenFileDialog { Title = "选择图片素材", Filter = "图片文件|*.png;*.jpg;*.jpeg;*.bmp" })
-            {
-                if (picker.ShowDialog(this) != DialogResult.OK) return;
-                try
-                {
-                    using (Bitmap image = Library.OpenImage(picker.FileName))
-                    using (var dialog = new TemplateDialog(image, System.IO.Path.GetFileNameWithoutExtension(picker.FileName)))
-                    {
-                        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                        Template template = library.AddTemplate(dialog.TemplateName, image, dialog.Bubble, dialog.Ellipse);
-                        templates.Items.Add(template);
-                        templates.SelectedItem = template;
-                    }
-                }
-                catch (Exception error) { ShowImportError("图片导入失败", error); }
-            }
+            Template selected = AssetImport.PickTemplate(this, library);
+            if (selected != null) LoadPicker(templates, library.Templates, selected);
         }
 
         private void ImportFont(object sender, EventArgs e)
         {
-            using (var picker = new OpenFileDialog { Title = "选择字体文件", Filter = "字体文件|*.ttf;*.ttc;*.otf" })
+            Typeface selected = AssetImport.PickFont(this, library);
+            if (selected != null) LoadPicker(fonts, library.Fonts, selected);
+        }
+
+        private void ManageLibrary(object sender, EventArgs e)
+        {
+            var template = (Template)templates.SelectedItem;
+            var font = (Typeface)fonts.SelectedItem;
+            using (var dialog = new LibraryDialog(library, template, font, !String.IsNullOrWhiteSpace(input.Text)))
             {
-                if (picker.ShowDialog(this) != DialogResult.OK) return;
-                try { LoadFonts(library.AddFont(picker.FileName)); }
-                catch (Exception error) { ShowImportError("字体导入失败", error); }
+                bool confirmed = dialog.ShowDialog(this) == DialogResult.OK;
+                LoadPickers(confirmed ? dialog.SelectedTemplate : template, confirmed ? dialog.SelectedFont : font);
+                RefreshPreview();
+                if (dialog.GenerateRequested) GenerateAndCopy();
             }
         }
 
-        private void LoadFonts(Typeface selected)
+        private void LoadPickers(Template template, Typeface font)
         {
-            fonts.BeginUpdate();
-            foreach (Typeface font in library.Fonts)
-                if (!fonts.Items.Contains(font)) fonts.Items.Add(font);
-            fonts.SelectedItem = selected;
-            fonts.EndUpdate();
+            LoadPicker(templates, library.Templates, template);
+            LoadPicker(fonts, library.Fonts, font);
         }
 
-        private void ShowImportError(string message, Exception error)
+        private static void LoadPicker<T>(ComboBox picker, IReadOnlyList<T> entries, T selected) where T : LibraryEntry
         {
-            MessageBox.Show(this, message + "。\n" + error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            picker.BeginUpdate();
+            try
+            {
+                picker.Items.Clear();
+                foreach (T item in entries) picker.Items.Add(item);
+                picker.SelectedItem = selected;
+                if (picker.SelectedIndex < 0 && picker.Items.Count > 0) picker.SelectedIndex = 0;
+            }
+            finally { picker.EndUpdate(); }
         }
 
         private void SelectAllText(object sender, KeyEventArgs e)
@@ -288,7 +293,7 @@ namespace EmojiGenerator
         {
             if (message.Msg == SelectionShortcut.HotkeyMessage && message.WParam.ToInt32() == SelectionShortcut.HotkeyId)
             {
-                selectionShortcut.Replace((Template)templates.SelectedItem, (Typeface)fonts.SelectedItem);
+                if (Enabled) selectionShortcut.Replace((Template)templates.SelectedItem, (Typeface)fonts.SelectedItem);
                 return;
             }
             base.WndProc(ref message);
