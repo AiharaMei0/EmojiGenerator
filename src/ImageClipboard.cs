@@ -13,6 +13,18 @@ namespace EmojiGenerator
         private const uint Dib = 8;
         private const uint Moveable = 0x0002;
 
+        internal sealed class Payload
+        {
+            internal readonly byte[] Png;
+            internal readonly byte[] Bmp;
+
+            internal Payload(Bitmap image)
+            {
+                Png = PngBytes(image);
+                Bmp = BmpBytes(image);
+            }
+        }
+
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool OpenClipboard(IntPtr owner);
         [DllImport("user32.dll", SetLastError = true)]
@@ -21,6 +33,8 @@ namespace EmojiGenerator
         private static extern bool EmptyClipboard();
         [DllImport("user32.dll")]
         internal static extern uint GetClipboardSequenceNumber();
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetClipboardOwner();
         [DllImport("user32.dll", SetLastError = true)]
         private static extern IntPtr SetClipboardData(uint format, IntPtr data);
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -34,15 +48,20 @@ namespace EmojiGenerator
         [DllImport("kernel32.dll")]
         private static extern IntPtr GlobalFree(IntPtr memory);
 
-        internal static void Copy(IntPtr owner, Bitmap image, uint? sourceSequence = null)
+        internal static void Copy(IntPtr owner, Bitmap image)
+        {
+            Copy(owner, new Payload(image), null);
+        }
+
+        internal static uint Copy(IntPtr owner, Payload image, uint? sourceSequence)
         {
             uint pngFormat = RegisterClipboardFormat("PNG");
             IntPtr png = IntPtr.Zero;
             IntPtr dib = IntPtr.Zero;
             try
             {
-                if (pngFormat != 0) png = Allocate(PngBytes(image), 0);
-                dib = Allocate(BmpBytes(image), 14); // CF_DIB starts after the BMP file header.
+                if (pngFormat != 0) png = Allocate(image.Png, 0);
+                dib = Allocate(image.Bmp, 14); // CF_DIB starts after the BMP file header.
                 for (int attempt = 0; !OpenClipboard(owner); attempt++)
                 {
                     if (attempt == 9) throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -59,6 +78,10 @@ namespace EmojiGenerator
                     else if (!wrotePng) throw new Win32Exception(Marshal.GetLastWin32Error());
                 }
                 finally { CloseClipboard(); }
+                uint sequence = GetClipboardSequenceNumber();
+                if (sourceSequence.HasValue && GetClipboardOwner() != owner)
+                    throw new InvalidOperationException("剪贴板内容已变化，请重新生成。");
+                return sequence;
             }
             finally
             {

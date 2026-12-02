@@ -20,11 +20,10 @@ $manifest = Join-Path $PSScriptRoot 'src\app.manifest'
 $wpf = Join-Path (Split-Path -Parent $compiler) 'WPF'
 $automationClient = Join-Path $wpf 'UIAutomationClient.dll'
 $automationTypes = Join-Path $wpf 'UIAutomationTypes.dll'
-$windowsBase = Join-Path $wpf 'WindowsBase.dll'
 
 & $compiler /nologo /target:winexe /optimize+ /codepage:65001 "/out:$exe" "/win32manifest:$manifest" `
     /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.Linq.dll `
-    /reference:System.Web.Extensions.dll "/reference:$automationClient" "/reference:$automationTypes" "/reference:$windowsBase" $sources
+    /reference:System.Web.Extensions.dll "/reference:$automationClient" "/reference:$automationTypes" $sources
 if ($LASTEXITCODE -ne 0) {
     throw 'Build failed.'
 }

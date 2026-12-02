@@ -16,7 +16,7 @@ namespace EmojiGenerator
         private readonly Button generate = Theme.Button("生成并复制", true);
         private readonly Timer timer = new Timer { Interval = 180 };
         private readonly Label shortcut = Theme.Label("", Theme.Body, Theme.Muted);
-        private readonly SelectionMenu selectionMenu;
+        private readonly SelectionShortcut selectionShortcut;
         private RenderedImage result;
         private Bitmap original;
         private Template originalTemplate;
@@ -25,7 +25,7 @@ namespace EmojiGenerator
         internal MainForm(Library library)
         {
             this.library = library;
-            selectionMenu = new SelectionMenu(this, library, SetStatus);
+            selectionShortcut = new SelectionShortcut(this, SetStatus);
             Text = "表情包生成器";
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleDimensions = new SizeF(96, 96);
@@ -279,22 +279,22 @@ namespace EmojiGenerator
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            shortcut.Text = SelectionMenu.Register(Handle)
-                ? "桌面选中文字后按 Ctrl+Alt+E"
+            shortcut.Text = SelectionShortcut.Register(Handle)
+                ? "Ctrl+Alt+E 替换选中文字"
                 : "Ctrl+Alt+E 当前不可用";
         }
 
         protected override void OnHandleDestroyed(EventArgs e)
         {
-            SelectionMenu.Unregister(Handle);
+            SelectionShortcut.Unregister(Handle);
             base.OnHandleDestroyed(e);
         }
 
         protected override void WndProc(ref Message message)
         {
-            if (message.Msg == SelectionMenu.HotkeyMessage && message.WParam.ToInt32() == SelectionMenu.HotkeyId)
+            if (message.Msg == SelectionShortcut.HotkeyMessage && message.WParam.ToInt32() == SelectionShortcut.HotkeyId)
             {
-                selectionMenu.OpenNearSelection();
+                selectionShortcut.Replace((Template)templates.SelectedItem, (Typeface)fonts.SelectedItem);
                 return;
             }
             base.WndProc(ref message);
@@ -305,7 +305,6 @@ namespace EmojiGenerator
             if (disposing)
             {
                 timer.Dispose();
-                selectionMenu.Dispose();
                 preview.Picture = null;
                 if (result != null) result.Dispose();
                 if (original != null) original.Dispose();
