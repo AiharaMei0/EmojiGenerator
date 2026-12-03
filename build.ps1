@@ -22,7 +22,7 @@ $automationClient = Join-Path $wpf 'UIAutomationClient.dll'
 $automationTypes = Join-Path $wpf 'UIAutomationTypes.dll'
 
 & $compiler /nologo /target:winexe /optimize+ /codepage:65001 "/out:$exe" "/win32manifest:$manifest" `
-    /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.Linq.dll `
+    /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.Linq.dll /reference:Microsoft.VisualBasic.dll `
     "/reference:$automationClient" "/reference:$automationTypes" $sources
 if ($LASTEXITCODE -ne 0) {
     throw 'Build failed.'
