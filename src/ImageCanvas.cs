@@ -7,10 +7,31 @@ namespace EmojiGenerator
 {
     internal sealed class ImageCanvas : Control
     {
+        [Flags]
+        private enum SelectionDrag
+        {
+            None = 0,
+            Left = 1,
+            Right = 2,
+            Top = 4,
+            Bottom = 8,
+            Create = 16,
+            Move = 32
+        }
+
+        private static readonly SelectionDrag[] ResizeHandles =
+        {
+            SelectionDrag.Left | SelectionDrag.Top, SelectionDrag.Top, SelectionDrag.Right | SelectionDrag.Top,
+            SelectionDrag.Left, SelectionDrag.Right,
+            SelectionDrag.Left | SelectionDrag.Bottom, SelectionDrag.Bottom, SelectionDrag.Right | SelectionDrag.Bottom
+        };
+
         private Bitmap picture;
         private bool ellipse = true;
         private bool darkMount = true;
-        private PointF? dragStart;
+        private SelectionDrag dragMode;
+        private PointF dragStart;
+        private RectangleF selectionAtDragStart;
         private float scaleFactor = 1f;
         private string emptyMessage = "选择一张图片素材";
 
@@ -164,11 +185,7 @@ namespace EmojiGenerator
 
             if (Selection.IsEmpty) return;
 
-            var selected = new RectangleF(
-                area.X + Selection.X * area.Width,
-                area.Y + Selection.Y * area.Height,
-                Selection.Width * area.Width,
-                Selection.Height * area.Height);
+            RectangleF selected = SelectionBounds(area);
             if (selected.Width < 1f || selected.Height < 1f) return;
 
             float strokeW = Math.Max(1.6f, 2f * scaleFactor);
@@ -190,30 +207,29 @@ namespace EmojiGenerator
                 }
             }
 
-            // Registration anchor handles on shape perimeter
-            float dotR = Math.Max(2.5f, 3f * scaleFactor);
-            PointF[] anchors = Ellipse
-                ? new[]
+            if (!SelectionEnabled) return;
+
+            // An ellipse uses the same resize frame as a rectangular selection.
+            if (Ellipse)
+            {
+                using (var frame = new Pen(Color.FromArgb(170, Theme.Surface)) { DashStyle = DashStyle.Dot })
                 {
-                    new PointF(selected.Left + selected.Width / 2f, selected.Top),
-                    new PointF(selected.Left + selected.Width / 2f, selected.Bottom),
-                    new PointF(selected.Left, selected.Top + selected.Height / 2f),
-                    new PointF(selected.Right, selected.Top + selected.Height / 2f)
+                    g.DrawRectangle(frame, selected.X, selected.Y, selected.Width, selected.Height);
                 }
-                : new[]
-                {
-                    new PointF(selected.Left, selected.Top),
-                    new PointF(selected.Right, selected.Top),
-                    new PointF(selected.Left, selected.Bottom),
-                    new PointF(selected.Right, selected.Bottom)
-                };
+            }
+
+            float dotR = Math.Max(2.5f, 3f * scaleFactor);
             using (var dotFill = new SolidBrush(Theme.Surface))
             using (var dotEdge = new Pen(Theme.Accent, Math.Max(1.3f, 1.5f * scaleFactor)))
             {
-                for (int i = 0; i < anchors.Length; i++)
+                foreach (SelectionDrag handle in ResizeHandles)
                 {
-                    g.FillEllipse(dotFill, anchors[i].X - dotR, anchors[i].Y - dotR, dotR * 2f, dotR * 2f);
-                    g.DrawEllipse(dotEdge, anchors[i].X - dotR, anchors[i].Y - dotR, dotR * 2f, dotR * 2f);
+                    float x = HasEdge(handle, SelectionDrag.Left) ? selected.Left
+                        : HasEdge(handle, SelectionDrag.Right) ? selected.Right : selected.Left + selected.Width / 2f;
+                    float y = HasEdge(handle, SelectionDrag.Top) ? selected.Top
+                        : HasEdge(handle, SelectionDrag.Bottom) ? selected.Bottom : selected.Top + selected.Height / 2f;
+                    g.FillEllipse(dotFill, x - dotR, y - dotR, dotR * 2f, dotR * 2f);
+                    g.DrawEllipse(dotEdge, x - dotR, y - dotR, dotR * 2f, dotR * 2f);
                 }
             }
         }
@@ -256,54 +272,164 @@ namespace EmojiGenerator
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            if (!SelectionEnabled || e.Button != MouseButtons.Left || dragMode != SelectionDrag.None) return;
+
             RectangleF area = DisplayBounds();
-            if (!SelectionEnabled || e.Button != MouseButtons.Left || !area.Contains(e.Location)) return;
+            dragMode = HitTestSelection(e.Location, area);
+            if (dragMode == SelectionDrag.None) return;
+
             dragStart = Normalize(e.Location, area);
+            selectionAtDragStart = Selection;
+            Cursor = DragCursor(dragMode);
             Capture = true;
-            UpdateSelection(dragStart.Value);
+            DragSelection(e.Location, area);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (dragStart.HasValue)
+            if (!SelectionEnabled) return;
+
+            RectangleF area = DisplayBounds();
+            if (dragMode == SelectionDrag.None)
             {
-                RectangleF area = DisplayBounds();
-                if (!area.IsEmpty) UpdateSelection(Normalize(e.Location, area));
+                Cursor = DragCursor(HitTestSelection(e.Location, area));
+            }
+            else if (!area.IsEmpty)
+            {
+                DragSelection(e.Location, area);
             }
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            if (e.Button != MouseButtons.Left || !dragStart.HasValue) return;
+            if (e.Button != MouseButtons.Left || dragMode == SelectionDrag.None) return;
             RectangleF area = DisplayBounds();
-            if (!area.IsEmpty) UpdateSelection(Normalize(e.Location, area));
-            dragStart = null;
+            if (!area.IsEmpty) DragSelection(e.Location, area);
+            dragMode = SelectionDrag.None;
             Capture = false;
+            Cursor = DragCursor(HitTestSelection(e.Location, area));
         }
 
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
             base.OnMouseCaptureChanged(e);
-            if (!Capture) dragStart = null;
+            if (!Capture) dragMode = SelectionDrag.None;
+        }
+
+        private RectangleF SelectionBounds(RectangleF area)
+        {
+            return new RectangleF(
+                area.X + Selection.X * area.Width,
+                area.Y + Selection.Y * area.Height,
+                Selection.Width * area.Width,
+                Selection.Height * area.Height);
+        }
+
+        private SelectionDrag HitTestSelection(Point point, RectangleF area)
+        {
+            if (area.IsEmpty) return SelectionDrag.None;
+            RectangleF bounds = SelectionBounds(area);
+            if (!bounds.IsEmpty)
+            {
+                float tolerance = Math.Max(5f, 6f * scaleFactor);
+                RectangleF frame = RectangleF.Inflate(bounds, tolerance, tolerance);
+                if (frame.Contains(point))
+                {
+                    // Leave a grip area in the middle even when the selection is narrow.
+                    float insetX = Math.Min(tolerance, bounds.Width / 3f);
+                    float insetY = Math.Min(tolerance, bounds.Height / 3f);
+                    SelectionDrag edges = SelectionDrag.None;
+                    if (point.X <= bounds.Left + insetX) edges |= SelectionDrag.Left;
+                    if (point.X >= bounds.Right - insetX) edges |= SelectionDrag.Right;
+                    if (point.Y <= bounds.Top + insetY) edges |= SelectionDrag.Top;
+                    if (point.Y >= bounds.Bottom - insetY) edges |= SelectionDrag.Bottom;
+                    return edges == SelectionDrag.None ? SelectionDrag.Move : edges;
+                }
+            }
+            return area.Contains(point) ? SelectionDrag.Create : SelectionDrag.None;
+        }
+
+        private static Cursor DragCursor(SelectionDrag mode)
+        {
+            switch (mode)
+            {
+                case SelectionDrag.Move: return Cursors.SizeAll;
+                case SelectionDrag.Left:
+                case SelectionDrag.Right: return Cursors.SizeWE;
+                case SelectionDrag.Top:
+                case SelectionDrag.Bottom: return Cursors.SizeNS;
+                case SelectionDrag.Left | SelectionDrag.Top:
+                case SelectionDrag.Right | SelectionDrag.Bottom: return Cursors.SizeNWSE;
+                case SelectionDrag.Right | SelectionDrag.Top:
+                case SelectionDrag.Left | SelectionDrag.Bottom: return Cursors.SizeNESW;
+                case SelectionDrag.Create: return Cursors.Cross;
+                default: return Cursors.Default;
+            }
+        }
+
+        private static bool HasEdge(SelectionDrag mode, SelectionDrag edge)
+        {
+            return (mode & edge) != SelectionDrag.None;
         }
 
         private static PointF Normalize(Point point, RectangleF area)
         {
             return new PointF(
-                Math.Max(0f, Math.Min(1f, (point.X - area.X) / area.Width)),
-                Math.Max(0f, Math.Min(1f, (point.Y - area.Y) / area.Height)));
+                (point.X - area.X) / area.Width,
+                (point.Y - area.Y) / area.Height);
         }
 
-        private void UpdateSelection(PointF point)
+        private void DragSelection(Point location, RectangleF area)
         {
-            PointF start = dragStart.Value;
-            Selection = RectangleF.FromLTRB(
-                Math.Min(start.X, point.X),
-                Math.Min(start.Y, point.Y),
-                Math.Max(start.X, point.X),
-                Math.Max(start.Y, point.Y));
+            PointF point = Normalize(location, area);
+            RectangleF original = selectionAtDragStart;
+            float dx = point.X - dragStart.X;
+            float dy = point.Y - dragStart.Y;
+
+            if (dragMode == SelectionDrag.Create)
+            {
+                float x = Clamp(point.X, 0f, 1f);
+                float y = Clamp(point.Y, 0f, 1f);
+                UpdateSelection(RectangleF.FromLTRB(
+                    Math.Min(dragStart.X, x), Math.Min(dragStart.Y, y),
+                    Math.Max(dragStart.X, x), Math.Max(dragStart.Y, y)));
+            }
+            else if (dragMode == SelectionDrag.Move)
+            {
+                UpdateSelection(new RectangleF(
+                    Clamp(original.X + dx, 0f, 1f - original.Width),
+                    Clamp(original.Y + dy, 0f, 1f - original.Height),
+                    original.Width, original.Height));
+            }
+            else
+            {
+                float left = original.Left;
+                float right = original.Right;
+                float top = original.Top;
+                float bottom = original.Bottom;
+                float minWidth = Math.Min(original.Width, 1f / picture.Width);
+                float minHeight = Math.Min(original.Height, 1f / picture.Height);
+                if (HasEdge(dragMode, SelectionDrag.Left)) left = Clamp(left + dx, 0f, right - minWidth);
+                if (HasEdge(dragMode, SelectionDrag.Right)) right = Clamp(right + dx, left + minWidth, 1f);
+                if (HasEdge(dragMode, SelectionDrag.Top)) top = Clamp(top + dy, 0f, bottom - minHeight);
+                if (HasEdge(dragMode, SelectionDrag.Bottom)) bottom = Clamp(bottom + dy, top + minHeight, 1f);
+                float width = left == original.Left && right == original.Right ? original.Width : right - left;
+                float height = top == original.Top && bottom == original.Bottom ? original.Height : bottom - top;
+                UpdateSelection(new RectangleF(left, top, width, height));
+            }
+        }
+
+        private static float Clamp(float value, float min, float max)
+        {
+            return Math.Max(min, Math.Min(value, max));
+        }
+
+        private void UpdateSelection(RectangleF selection)
+        {
+            if (Selection == selection) return;
+            Selection = selection;
             Invalidate();
             if (SelectionChanged != null) SelectionChanged(this, EventArgs.Empty);
         }

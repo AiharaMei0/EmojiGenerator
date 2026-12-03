@@ -66,7 +66,7 @@ namespace EmojiGenerator
             optionsBar.Controls.AddRange(new Control[] { nameLabel, name, shapeLabel, shape });
 
             SetupLabel(stageHeading, "框选气泡区域", Theme.MountInk, Theme.MountBg, ContentAlignment.MiddleLeft);
-            SetupLabel(stageHint, "拖框圈住气泡内部，给边线留出少许空隙", Theme.MountMuted, Theme.MountBg, ContentAlignment.MiddleLeft);
+            SetupLabel(stageHint, "拖出选框，拖框内移动，拖边缘或四角调整大小", Theme.MountMuted, Theme.MountBg, ContentAlignment.MiddleLeft);
             selectionBadge.Text = "未框选";
             selectionBadge.FillColor = Theme.MountBadgeBg;
             selectionBadge.BorderColor = Theme.MountBadgeBorder;
@@ -209,14 +209,16 @@ namespace EmojiGenerator
             int innerW = Math.Max(1, stagePane.Width - padX * 2);
             if (innerW <= 0 || stagePane.Height <= 0) return;
 
-            Size badgeSize = selectionBadge.MeasurePreferredSize(Ui);
-            int headH = Math.Max(Ui.LineHeight(Ui.Fonts.Section, 2), badgeSize.Height);
-            int badgeW = Math.Min(badgeSize.Width, Math.Max(Ui.Px(76), innerW / 2));
+            int badgeH = Math.Max(Ui.Px(24), Ui.LineHeight(Ui.Fonts.Caption, 6));
+            int headH = Math.Max(Ui.LineHeight(Ui.Fonts.Section, 2), badgeH);
+            // Reserve room for the pixel count so the canvas stays in place during a drag.
+            string fullImageSize = String.Format("{0} × {1} px", sourceBitmap.Width, sourceBitmap.Height);
+            int badgeW = Math.Min(Ui.Measure(fullImageSize, Ui.Fonts.Caption).Width + Ui.Px(40), innerW / 2);
             selectionBadge.Bounds = new Rectangle(
                 stagePane.Width - padX - badgeW,
-                padTop + (headH - badgeSize.Height) / 2,
+                padTop + (headH - badgeH) / 2,
                 badgeW,
-                badgeSize.Height);
+                badgeH);
 
             int headingW = Math.Min(Ui.Measure(stageHeading.Text, Ui.Fonts.Section).Width + Ui.Px(4),
                 Math.Max(60, selectionBadge.Left - padX - Ui.Px(8)));
@@ -278,7 +280,6 @@ namespace EmojiGenerator
             }
 
             saveButton.Enabled = TemplateName.Length > 0 && validArea;
-            if (IsHandleCreated) LayoutStagePane(ClientSize.Height < Ui.Px(440), Ui.Px(22));
         }
     }
 }
