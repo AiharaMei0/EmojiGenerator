@@ -31,6 +31,7 @@ namespace EmojiGenerator
         private readonly ModernComboBox fonts = new ModernComboBox("字体");
         private readonly DividerLine divider = new DividerLine { LineColor = Theme.Divider };
         private readonly Label textHeading = new Label();
+        private readonly RoundedButton textStyleButton = new RoundedButton("颜色与描边", ButtonVariant.Tonal);
         private readonly RoundedTextBox input = new RoundedTextBox();
         private readonly Label keysHint = new Label();
         private readonly RoundedButton generate = new RoundedButton("生成并复制", ButtonVariant.Primary);
@@ -61,10 +62,12 @@ namespace EmojiGenerator
         private Icon appIcon;
         private bool dirty = true;
         private ShortcutDialog shortcutDialog;
+        private TextStyle textStyle;
 
         internal MainForm(Library library)
         {
             this.library = library;
+            textStyle = TextStyle.Load(library.UserDirectory);
             hotkeys = new HotkeyRegistration(library.UserDirectory);
             selectionShortcut = new SelectionShortcut(this, SetShortcutStatus);
 
@@ -86,6 +89,8 @@ namespace EmojiGenerator
             SetupLabel(templateLabel, "图片素材", Theme.InkSecondary, Theme.Paper, ContentAlignment.MiddleLeft);
             SetupLabel(fontLabel, "字体", Theme.InkSecondary, Theme.Paper, ContentAlignment.MiddleLeft);
             SetupLabel(textHeading, "气泡文字", Theme.Ink, Theme.Paper, ContentAlignment.MiddleLeft);
+            textStyleButton.AccessibleName = "文字颜色与描边";
+            textStyleButton.Click += OpenTextStyle;
 
             input.AccessibleName = "气泡文字";
             input.Multiline = true;
@@ -129,7 +134,7 @@ namespace EmojiGenerator
                 templateLabel, templates,
                 fontLabel, fonts,
                 divider,
-                textHeading, input, keysHint, generate
+                textHeading, textStyleButton, input, keysHint, generate
             });
 
             editorPane.Controls.AddRange(new Control[]
@@ -199,6 +204,8 @@ namespace EmojiGenerator
             fontLabel.Font = Ui.Fonts.Label;
             fonts.ApplyMetrics(Ui, 36);
             textHeading.Font = Ui.Fonts.Section;
+            textStyleButton.Font = Ui.Fonts.Caption;
+            textStyleButton.ScaleFactor = Ui.Factor;
             input.Font = Ui.Fonts.Editor;
             input.ScaleFactor = Ui.Factor;
             keysHint.Font = Ui.Fonts.Caption;
@@ -310,7 +317,8 @@ namespace EmojiGenerator
             int sectionH = Math.Max(Ui.LineHeight(Ui.Fonts.Section, 2), manageH);
             int fieldLabelH = Ui.LineHeight(Ui.Fonts.Label, 2);
             int pickerH = Math.Max(templates.Height, fonts.Height);
-            int textHeadH = Ui.LineHeight(Ui.Fonts.Section, 2);
+            int styleButtonH = Math.Max(Ui.LineHeight(Ui.Fonts.Caption, 8), Ui.Px(tightH ? 27 : 30));
+            int textHeadH = Math.Max(Ui.LineHeight(Ui.Fonts.Section, 2), styleButtonH);
             int hintH = Ui.LineHeight(Ui.Fonts.Caption, 2);
             int ctaH = Math.Max(Ui.LineHeight(Ui.Fonts.ButtonPrimary, tightH ? 12 : 16), Ui.Px(tightH ? 38 : (compactH ? 40 : 44)));
             int minInputH = Math.Max(Ui.Px(58), Ui.LineHeight(Ui.Fonts.Editor, 34));
@@ -454,7 +462,10 @@ namespace EmojiGenerator
                 }
 
                 // Bubble text heading
-                textHeading.Bounds = new Rectangle(x, y, w, textHeadH);
+                int styleButtonW = textStyleButton.MeasurePreferredWidth(Ui, 11, 86);
+                textStyleButton.Bounds = new Rectangle(x + w - styleButtonW, y + (textHeadH - styleButtonH) / 2,
+                    styleButtonW, styleButtonH);
+                textHeading.Bounds = new Rectangle(x, y, Math.Max(1, w - styleButtonW - Ui.Px(8)), textHeadH);
                 y += textHeadH + (useStacked ? sAfterTextHead : cAfterTextHead);
 
                 int afterInputGap = useStacked ? sAfterInput : cAfterInput;
@@ -566,7 +577,7 @@ namespace EmojiGenerator
                 else if (!CanGenerate) SetStatus("输入文字即可实时预览排版。", StatusTone.Neutral);
                 else
                 {
-                    result = BubbleRenderer.Render(template, (Typeface)fonts.SelectedItem, input.Text);
+                    result = BubbleRenderer.Render(template, (Typeface)fonts.SelectedItem, input.Text, textStyle);
                     preview.Picture = result.Bitmap;
                     SetMetrics(String.Format("{0} 行 · {1} px", result.LineCount, result.FontSize));
                     SetStatus("生成后可在聊天窗口或画图中粘贴。", StatusTone.Neutral);
@@ -613,6 +624,18 @@ namespace EmojiGenerator
         private void SetShortcutStatus(string message, bool error)
         {
             SetStatus(message, error ? StatusTone.Error : StatusTone.Success);
+        }
+
+        private void OpenTextStyle(object sender, EventArgs e)
+        {
+            using (var dialog = new TextStyleDialog(textStyle))
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                textStyle = dialog.Style;
+                RefreshPreview();
+                try { textStyle.Save(library.UserDirectory); }
+                catch (Exception error) { SetStatus("本次已应用，保存样式失败。" + error.Message, StatusTone.Error); }
+            }
         }
 
         private void SetStatus(string message, StatusTone tone)
@@ -717,7 +740,7 @@ namespace EmojiGenerator
             {
                 HotkeyBinding active = hotkeys.Active.Value;
                 if (shortcutDialog != null) shortcutDialog.CaptureCurrent(active);
-                else if (Enabled) selectionShortcut.Replace(templates.SelectedItem as Template, fonts.SelectedItem as Typeface, active.Key);
+                else if (Enabled) selectionShortcut.Replace(templates.SelectedItem as Template, fonts.SelectedItem as Typeface, textStyle, active.Key);
                 return;
             }
             base.WndProc(ref message);

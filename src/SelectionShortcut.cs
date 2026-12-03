@@ -19,7 +19,7 @@ namespace EmojiGenerator
             this.report = report;
         }
 
-        internal async void Replace(Template template, Typeface font, Keys triggerKey)
+        internal async void Replace(Template template, Typeface font, TextStyle style, Keys triggerKey)
         {
             if (running) return;
             running = true;
@@ -36,7 +36,7 @@ namespace EmojiGenerator
                 if (useClipboard) text = (await SelectionInput.ReadAsync(target)).Text;
                 if (owner.IsDisposed) return;
 
-                using (RenderedImage result = BubbleRenderer.Render(template, font, text))
+                using (RenderedImage result = BubbleRenderer.Render(template, font, text, style))
                 {
                     var image = new ImageClipboard.Payload(result.Bitmap);
                     string current;

@@ -78,7 +78,7 @@ namespace EmojiGenerator
             }
         }
 
-        internal static RenderedImage Render(Template template, Typeface typeface, string input)
+        internal static RenderedImage Render(Template template, Typeface typeface, string input, TextStyle style)
         {
             string text = input.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\t", "    ").Trim();
             if (text.Length > TextLimit)
@@ -108,21 +108,27 @@ namespace EmojiGenerator
                     int maximum = (int)(bubble.Height * .72f);
                     Layout layout;
                     int size = ChooseSize(graphics, typeface, format, paragraphs, bubble, template.Ellipse,
-                        minimum, maximum, false, out layout);
+                        minimum, maximum, false, style.OutlineEnabled, out layout);
                     if (layout == null)
                         size = ChooseSize(graphics, typeface, format, paragraphs, bubble, template.Ellipse,
-                            minimum, maximum, true, out layout);
+                            minimum, maximum, true, style.OutlineEnabled, out layout);
                     if (layout == null)
                         throw new InvalidOperationException("文字放不进这个气泡。请缩短内容或减少手动换行。");
 
                     float center = bubble.Left + bubble.Width / 2;
                     float y = bubble.Top + (bubble.Height - layout.LineHeight - (layout.Rows - 1) * layout.Step) / 2;
                     using (Font font = typeface.At(size))
-                    using (Brush ink = new SolidBrush(Color.FromArgb(24, 32, 40)))
+                    using (Brush ink = new SolidBrush(style.Fill))
                     {
                         format.Alignment = StringAlignment.Center;
-                        for (Line line = layout.First; line != null; line = line.Next, y += layout.Step)
-                            graphics.DrawString(line.Text, font, ink, new PointF(center, y), format);
+                        if (style.OutlineEnabled)
+                        {
+                            Rectangle area = Rectangle.Intersect(Rectangle.Ceiling(bubble), new Rectangle(Point.Empty, bitmap.Size));
+                            using (Brush white = new SolidBrush(Color.White))
+                                TextOutline.Draw(graphics, area, TextStyle.OutlineRadius(size), style.Outline,
+                                    mask => DrawLines(mask, layout, font, white, format, center, y));
+                        }
+                        DrawLines(graphics, layout, font, ink, format, center, y);
                     }
                     return new RenderedImage(bitmap, size, layout.Rows);
                 }
@@ -134,8 +140,14 @@ namespace EmojiGenerator
             }
         }
 
+        private static void DrawLines(Graphics graphics, Layout layout, Font font, Brush ink, StringFormat format, float x, float y)
+        {
+            for (Line line = layout.First; line != null; line = line.Next, y += layout.Step)
+                graphics.DrawString(line.Text, font, ink, new PointF(x, y), format);
+        }
+
         private static int ChooseSize(Graphics graphics, Typeface typeface, StringFormat format, List<Paragraph> paragraphs,
-            RectangleF bubble, bool ellipse, int low, int high, bool allowWordSplit, out Layout best)
+            RectangleF bubble, bool ellipse, int low, int high, bool allowWordSplit, bool outlined, out Layout best)
         {
             best = null;
             int bestSize = 0;
@@ -146,7 +158,7 @@ namespace EmojiGenerator
                 using (Font font = typeface.At(size))
                 {
                     var fitter = new Fitter(graphics, font, format, paragraphs, allowWordSplit);
-                    candidate = fitter.Fit(bubble, ellipse);
+                    candidate = fitter.Fit(bubble, ellipse, outlined ? TextStyle.OutlineRadius(size) : 0);
                 }
                 if (candidate != null)
                 {
@@ -186,11 +198,11 @@ namespace EmojiGenerator
                 this.allowWordSplit = allowWordSplit;
             }
 
-            internal Layout Fit(RectangleF bubble, bool ellipse)
+            internal Layout Fit(RectangleF bubble, bool ellipse, int outlineRadius)
             {
                 float lineHeight = font.GetHeight(graphics);
-                float step = lineHeight + font.Size * .08f;
-                float inset = Math.Max(1, font.Size * .08f);
+                float step = lineHeight + Math.Max(font.Size * .08f, outlineRadius * 2);
+                float inset = Math.Max(1, font.Size * .08f) + outlineRadius;
                 float radiusY = bubble.Height / 2 - inset;
                 float radiusX = bubble.Width / 2 - inset;
                 if (radiusY <= 0 || radiusX <= 0 || lineHeight > radiusY * 2) return null;
