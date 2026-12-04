@@ -10,102 +10,120 @@ namespace EmojiGenerator
 {
     internal static class Theme
     {
-        // Warm bone-white paper surfaces (editorial print folio)
-        internal static readonly Color Canvas = Color.FromArgb(246, 243, 236);
-        internal static readonly Color Paper = Color.FromArgb(246, 243, 236);
-        internal static readonly Color PaperFooter = Color.FromArgb(239, 235, 226);
-        internal static readonly Color Surface = Color.FromArgb(251, 249, 244);
-        internal static readonly Color SurfaceHover = Color.FromArgb(237, 232, 221);
-        internal static readonly Color SurfacePressed = Color.FromArgb(228, 222, 210);
-        internal static readonly Color InputBg = Color.FromArgb(240, 236, 227);
+        // Neutral paper-white desk, crisp white manga sheets, and near-black ink lines (V2 palette).
+        internal static readonly Color Canvas = Color.FromArgb(243, 243, 239);       // #F3F3EF
+        internal static readonly Color Paper = Color.FromArgb(243, 243, 239);        // #F3F3EF
+        internal static readonly Color PaperFooter = Color.FromArgb(248, 248, 245);  // #F8F8F5
+        internal static readonly Color Surface = Color.FromArgb(255, 255, 255);      // #FFFFFF
+        internal static readonly Color SurfaceHover = Color.FromArgb(239, 239, 235); // #EFEFEB
+        internal static readonly Color SurfacePressed = Color.FromArgb(228, 228, 221);
+        internal static readonly Color InputBg = Color.FromArgb(255, 255, 255);      // #FFFFFF
+        internal static readonly Color StageRecess = Color.FromArgb(250, 249, 247);  // #FAF9F7
 
-        // Restrained stone-paper tonal button (neutral, never steals cinnabar from primary CTA)
-        internal static readonly Color TonalBg = Color.FromArgb(235, 230, 219);
-        internal static readonly Color TonalHover = Color.FromArgb(226, 220, 207);
-        internal static readonly Color TonalPressed = Color.FromArgb(217, 210, 196);
-        internal static readonly Color TonalBorder = Color.FromArgb(196, 188, 174);
+        internal static readonly Color TonalBg = Color.FromArgb(243, 243, 239);
+        internal static readonly Color TonalHover = Color.FromArgb(234, 234, 228);
+        internal static readonly Color TonalPressed = Color.FromArgb(222, 222, 215);
+        internal static readonly Color TonalBorder = Color.FromArgb(189, 189, 181);
 
-        // Crisp hairlines & dividers
-        internal static readonly Color Border = Color.FromArgb(208, 201, 188);
-        internal static readonly Color BorderStrong = Color.FromArgb(164, 155, 140);
-        internal static readonly Color Divider = Color.FromArgb(222, 216, 204);
-        internal static readonly Color RowSelectedBg = Color.FromArgb(237, 232, 221);
+        // Crisp ink borders and editorial hairlines
+        internal static readonly Color Border = Color.FromArgb(220, 220, 214);       // #DCDCD6
+        internal static readonly Color BorderStrong = Color.FromArgb(23, 23, 21);    // #171715
+        internal static readonly Color Divider = Color.FromArgb(220, 220, 214);      // #DCDCD6
+        internal static readonly Color RowSelectedBg = Color.FromArgb(239, 239, 235);
 
-        // Paper typography (pine-soot ink & warm smoke-brown)
-        internal static readonly Color Ink = Color.FromArgb(31, 29, 26);
-        internal static readonly Color InkSecondary = Color.FromArgb(87, 79, 70);
-        internal static readonly Color Muted = Color.FromArgb(110, 101, 91);
-        internal static readonly Color Placeholder = Color.FromArgb(112, 103, 91);
+        internal static readonly Color Ink = Color.FromArgb(23, 23, 21);             // #171715
+        internal static readonly Color InkSecondary = Color.FromArgb(75, 75, 70);    // #4B4B46
+        internal static readonly Color Muted = Color.FromArgb(114, 114, 108);        // #72726C
+        internal static readonly Color Placeholder = Color.FromArgb(136, 136, 130);
 
-        // Deep olive-ink mounting surface (continuous dark specimen mount)
-        internal static readonly Color MountBg = Color.FromArgb(33, 35, 31);
-        internal static readonly Color MountRule = Color.FromArgb(52, 55, 49);
-        internal static readonly Color MountSeam = Color.FromArgb(24, 26, 22);
-        internal static readonly Color MountInk = Color.FromArgb(236, 232, 223);
-        internal static readonly Color MountMuted = Color.FromArgb(174, 168, 156);
-        internal static readonly Color MountBadgeBg = Color.FromArgb(44, 47, 41);
-        internal static readonly Color MountBadgeBorder = Color.FromArgb(72, 76, 67);
-        internal static readonly Color MountBadgeText = Color.FromArgb(222, 217, 205);
+        // Drafting paper mounting stage (light monochrome paper so full-color emoji art pops naturally)
+        internal static readonly Color MountBg = Color.FromArgb(249, 249, 246);      // #F9F9F6
+        internal static readonly Color MountRule = Color.FromArgb(23, 23, 21);
+        internal static readonly Color MountSeam = Color.FromArgb(23, 23, 21);
+        internal static readonly Color MountInk = Color.FromArgb(23, 23, 21);
+        internal static readonly Color MountMuted = Color.FromArgb(114, 114, 108);
+        internal static readonly Color MountBadgeBg = Color.FromArgb(255, 255, 255);
+        internal static readonly Color MountBadgeBorder = Color.FromArgb(23, 23, 21);
+        internal static readonly Color MountBadgeText = Color.FromArgb(23, 23, 21);
 
-        // Thin paper mat border & neutral transparency checkerboard inside mount
-        internal static readonly Color MatPaper = Color.FromArgb(239, 235, 226);
-        internal static readonly Color MatOuterEdge = Color.FromArgb(62, 65, 58);
-        internal static readonly Color MatInnerEdge = Color.FromArgb(208, 201, 188);
+        // Crisp white mat & neutral checkerboard strictly inside transparent PNG bounds
+        internal static readonly Color MatPaper = Color.FromArgb(255, 255, 255);
+        internal static readonly Color MatOuterEdge = Color.FromArgb(206, 206, 198); // #CECEC6
+        internal static readonly Color MatInnerEdge = Color.FromArgb(213, 213, 206); // #D5D5CE
         internal static readonly Color CheckerLight = Color.FromArgb(255, 255, 255);
-        internal static readonly Color CheckerDark = Color.FromArgb(235, 231, 223);
+        internal static readonly Color CheckerDark = Color.FromArgb(238, 238, 234);
 
         // Light stage fallback
-        internal static readonly Color Stage = Color.FromArgb(235, 231, 222);
-        internal static readonly Color StageBorder = Color.FromArgb(208, 201, 188);
+        internal static readonly Color Stage = Color.FromArgb(249, 249, 246);
+        internal static readonly Color StageBorder = Color.FromArgb(206, 206, 198);
 
-        // Cinnabar / iron-oxide red (primary action, focus, brand seal ONLY)
-        internal static readonly Color Accent = Color.FromArgb(179, 58, 43);
-        internal static readonly Color AccentHover = Color.FromArgb(156, 48, 35);
-        internal static readonly Color AccentPressed = Color.FromArgb(132, 39, 28);
-        internal static readonly Color AccentInk = Color.FromArgb(251, 249, 244);
-        internal static readonly Color AccentSoft = Color.FromArgb(244, 230, 225);
-        internal static readonly Color AccentSoftHover = Color.FromArgb(238, 218, 212);
-        internal static readonly Color AccentSoftPressed = Color.FromArgb(230, 205, 198);
-        internal static readonly Color AccentBorder = Color.FromArgb(212, 152, 142);
+        // Monochrome ink accent & semantic statuses
+        internal static readonly Color Coral = Color.FromArgb(196, 196, 188);
+        internal static readonly Color Accent = Color.FromArgb(23, 23, 21);
+        internal static readonly Color AccentHover = Color.FromArgb(44, 44, 40);
+        internal static readonly Color AccentPressed = Color.FromArgb(10, 10, 9);
+        internal static readonly Color AccentInk = Color.FromArgb(255, 255, 255);
+        internal static readonly Color AccentSoft = Color.FromArgb(239, 239, 235);
+        internal static readonly Color AccentSoftHover = Color.FromArgb(230, 230, 223);
+        internal static readonly Color AccentSoftPressed = Color.FromArgb(218, 218, 210);
+        internal static readonly Color AccentBorder = Color.FromArgb(23, 23, 21);
 
-        // Semantic mineral pigments & disabled states (zero blue)
-        internal static readonly Color Success = Color.FromArgb(45, 106, 79);
-        internal static readonly Color SuccessDot = Color.FromArgb(56, 126, 94);
-        internal static readonly Color Error = Color.FromArgb(166, 50, 38);
-        internal static readonly Color DangerText = Color.FromArgb(148, 52, 41);
-        internal static readonly Color DangerHoverBg = Color.FromArgb(246, 232, 228);
-        internal static readonly Color DangerPressedBg = Color.FromArgb(238, 216, 210);
-        internal static readonly Color DangerBorder = Color.FromArgb(212, 158, 149);
-        internal static readonly Color WarningDot = Color.FromArgb(168, 107, 36);
-        internal static readonly Color NeutralDot = Color.FromArgb(148, 139, 127);
+        internal static readonly Color Success = Color.FromArgb(23, 23, 21);
+        internal static readonly Color SuccessDot = Color.FromArgb(23, 23, 21);
+        internal static readonly Color Error = Color.FromArgb(180, 35, 24);
+        internal static readonly Color DangerText = Color.FromArgb(165, 32, 22);
+        internal static readonly Color DangerHoverBg = Color.FromArgb(253, 239, 238);
+        internal static readonly Color DangerPressedBg = Color.FromArgb(249, 224, 222);
+        internal static readonly Color DangerBorder = Color.FromArgb(180, 35, 24);
+        internal static readonly Color WarningDot = Color.FromArgb(156, 98, 24);
+        internal static readonly Color NeutralDot = Color.FromArgb(114, 114, 108);
 
-        internal static readonly Color BadgeBg = Color.FromArgb(239, 235, 226);
-        internal static readonly Color BadgeBorder = Color.FromArgb(210, 203, 190);
+        internal static readonly Color BadgeBg = Color.FromArgb(243, 243, 239);
+        internal static readonly Color BadgeBorder = Color.FromArgb(206, 206, 198);
 
-        internal static readonly Color DisabledBg = Color.FromArgb(228, 223, 213);
-        internal static readonly Color DisabledSurface = Color.FromArgb(241, 237, 229);
-        internal static readonly Color DisabledBorder = Color.FromArgb(218, 212, 200);
-        internal static readonly Color DisabledText = Color.FromArgb(158, 150, 139);
+        internal static readonly Color DisabledBg = Color.FromArgb(232, 232, 226);
+        internal static readonly Color DisabledSurface = Color.FromArgb(244, 244, 240);
+        internal static readonly Color DisabledBorder = Color.FromArgb(210, 210, 204);
+        internal static readonly Color DisabledText = Color.FromArgb(148, 148, 142);
+    }
+
+    internal static class MotionSettings
+    {
+        private const uint SpiGetClientAreaAnimation = 0x1042;
+        private static bool? overrideReduced;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SystemParametersInfo(uint uiAction, uint uiParam, out bool pvParam, uint fWinIni);
+
+        internal static bool ReducedMotion
+        {
+            get
+            {
+                if (overrideReduced.HasValue) return overrideReduced.Value;
+                if (SystemInformation.TerminalServerSession) return true;
+                try
+                {
+                    bool animationsEnabled;
+                    if (SystemParametersInfo(SpiGetClientAreaAnimation, 0, out animationsEnabled, 0))
+                        return !animationsEnabled;
+                }
+                catch (EntryPointNotFoundException) { }
+                catch (DllNotFoundException) { }
+                return false;
+            }
+        }
+
+        internal static void SetOverrideForVerification(bool? reduced)
+        {
+            overrideReduced = reduced;
+        }
     }
 
     internal sealed class UiFonts : IDisposable
     {
-        private struct FontSpec
-        {
-            internal readonly string Family;
-            internal readonly FontStyle Style;
-
-            internal FontSpec(string family, FontStyle style)
-            {
-                Family = family;
-                Style = style;
-            }
-        }
-
-        private static readonly FontSpec TitleSpec;
-        private static readonly FontSpec SectionSpec;
-        private static readonly bool SectionIsSerif;
         private static readonly string UiSansFamily;
+        private static readonly string DisplayFamily;
+        private static readonly string MonoFamily;
 
         static UiFonts()
         {
@@ -113,105 +131,57 @@ namespace EmojiGenerator
             using (var collection = new InstalledFontCollection())
             {
                 foreach (FontFamily family in collection.Families)
-                {
-                    if (!installed.ContainsKey(family.Name))
-                        installed.Add(family.Name, family);
-                }
+                    installed[family.Name] = family;
 
                 UiSansFamily = PickFamily(installed, new[]
                 {
-                    "Microsoft YaHei UI",
-                    "Microsoft YaHei",
-                    "DengXian",
-                    "SimHei",
-                    "Segoe UI"
-                }, FontFamily.GenericSansSerif.Name);
-
-                // Crisp outline Song/Ming serif fonts suitable for both display title and section headings
-                FontSpec? outlineSerif = PickSpec(installed, new[]
+                    "Microsoft YaHei UI", "Microsoft YaHei", "DengXian", "SimHei", "Segoe UI"
+                }, FontFamily.GenericSansSerif.Name, FontStyle.Regular);
+                DisplayFamily = PickFamily(installed, new[]
                 {
-                    new FontSpec("Noto Serif SC SemiBold", FontStyle.Regular),
-                    new FontSpec("Source Han Serif SC SemiBold", FontStyle.Regular),
-                    new FontSpec("Source Han Serif CN SemiBold", FontStyle.Regular),
-                    new FontSpec("Noto Serif SC", FontStyle.Bold),
-                    new FontSpec("Source Han Serif SC", FontStyle.Bold),
-                    new FontSpec("Source Han Serif CN", FontStyle.Bold),
-                    new FontSpec("STZhongsong", FontStyle.Regular),
-                    new FontSpec("STSong", FontStyle.Bold),
-                    new FontSpec("Yu Mincho Demibold", FontStyle.Regular),
-                    new FontSpec("Yu Mincho", FontStyle.Bold)
-                });
-
-                if (outlineSerif.HasValue)
+                    "Microsoft YaHei UI", "Source Han Sans SC", "Noto Sans SC", UiSansFamily
+                }, UiSansFamily, FontStyle.Bold);
+                MonoFamily = PickFamily(installed, new[]
                 {
-                    TitleSpec = outlineSerif.Value;
-                    SectionSpec = outlineSerif.Value;
-                    SectionIsSerif = true;
-                }
-                else
-                {
-                    // Reliable built-in Windows Songti fallback for display titles (>= 20px uses TrueType outlines)
-                    FontSpec? builtInSerif = PickSpec(installed, new[]
-                    {
-                        new FontSpec("SimSun", FontStyle.Bold),
-                        new FontSpec("NSimSun", FontStyle.Bold),
-                        new FontSpec("FangSong", FontStyle.Bold),
-                        new FontSpec("PMingLiU", FontStyle.Bold),
-                        new FontSpec("Georgia", FontStyle.Bold)
-                    });
-
-                    TitleSpec = builtInSerif.HasValue
-                        ? builtInSerif.Value
-                        : new FontSpec(UiSansFamily, FontStyle.Bold);
-                    // Avoid SimSun's 12-18px embedded bitmaps on smaller headings; keep crisp Heiti bold
-                    SectionSpec = new FontSpec(UiSansFamily, FontStyle.Bold);
-                    SectionIsSerif = false;
-                }
+                    "Consolas", "Cascadia Mono", "Courier New"
+                }, FontFamily.GenericMonospace.Name, FontStyle.Bold);
             }
         }
 
-        private static string PickFamily(Dictionary<string, FontFamily> installed, string[] candidates, string fallback)
+        private static string PickFamily(Dictionary<string, FontFamily> installed, string[] candidates, string fallback, FontStyle style)
         {
             for (int i = 0; i < candidates.Length; i++)
             {
                 FontFamily family;
-                if (installed.TryGetValue(candidates[i], out family) && family.IsStyleAvailable(FontStyle.Regular))
+                if (installed.TryGetValue(candidates[i], out family) && family.IsStyleAvailable(style))
                     return family.Name;
             }
             return fallback;
-        }
-
-        private static FontSpec? PickSpec(Dictionary<string, FontFamily> installed, FontSpec[] candidates)
-        {
-            for (int i = 0; i < candidates.Length; i++)
-            {
-                FontFamily family;
-                if (installed.TryGetValue(candidates[i].Family, out family) &&
-                    family.IsStyleAvailable(candidates[i].Style))
-                {
-                    return new FontSpec(family.Name, candidates[i].Style);
-                }
-            }
-            return null;
         }
 
         internal readonly Font Title;
         internal readonly Font Section;
         internal readonly Font Label;
         internal readonly Font Body;
+        internal readonly Font BodyBold;
         internal readonly Font ButtonPrimary;
         internal readonly Font Editor;
         internal readonly Font Caption;
+        internal readonly Font CaptionBold;
+        internal readonly Font MonoSmall;
 
         internal UiFonts(float scale)
         {
-            Title = Create(TitleSpec.Family, 21.5f, scale, TitleSpec.Style);
-            Section = Create(SectionSpec.Family, SectionIsSerif ? 15.5f : 14.5f, scale, SectionSpec.Style);
-            Label = Create(UiSansFamily, 12.5f, scale, FontStyle.Regular);
-            Body = Create(UiSansFamily, 13.5f, scale, FontStyle.Regular);
-            ButtonPrimary = Create(UiSansFamily, 14f, scale, FontStyle.Bold);
-            Editor = Create(UiSansFamily, 14.5f, scale, FontStyle.Regular);
-            Caption = Create(UiSansFamily, 12f, scale, FontStyle.Regular);
+            Title = Create(DisplayFamily, 16f, scale, FontStyle.Bold);
+            Section = Create(DisplayFamily, 13.5f, scale, FontStyle.Bold);
+            Label = Create(UiSansFamily, 12f, scale, FontStyle.Bold);
+            Body = Create(UiSansFamily, 13f, scale, FontStyle.Regular);
+            BodyBold = Create(UiSansFamily, 13f, scale, FontStyle.Bold);
+            ButtonPrimary = Create(DisplayFamily, 14.5f, scale, FontStyle.Bold);
+            Editor = Create(UiSansFamily, 14f, scale, FontStyle.Regular);
+            Caption = Create(UiSansFamily, 11.5f, scale, FontStyle.Regular);
+            CaptionBold = Create(UiSansFamily, 11.5f, scale, FontStyle.Bold);
+            MonoSmall = Create(MonoFamily, 10.5f, scale, FontStyle.Bold);
         }
 
         private static Font Create(string familyName, float dipSize, float scale, FontStyle style)
@@ -226,9 +196,12 @@ namespace EmojiGenerator
             Section.Dispose();
             Label.Dispose();
             Body.Dispose();
+            BodyBold.Dispose();
             ButtonPrimary.Dispose();
             Editor.Dispose();
             Caption.Dispose();
+            CaptionBold.Dispose();
+            MonoSmall.Dispose();
         }
     }
 
@@ -345,12 +318,10 @@ namespace EmojiGenerator
             if (hwnd == IntPtr.Zero) return;
             try
             {
-                // Keep light caption buttons (dark glyphs) on warm bone-white paper title bar
                 int darkMode = 0;
                 DwmSetWindowAttribute(hwnd, 20, ref darkMode, sizeof(int));
 
-                // Windows 11 22000+ chrome colors (COLORREF = 0x00BBGGRR)
-                int borderColor = ToColorRef(Theme.BorderStrong);
+                int borderColor = ToColorRef(Theme.Ink);
                 DwmSetWindowAttribute(hwnd, 34, ref borderColor, sizeof(int));
 
                 int captionColor = ToColorRef(Theme.Paper);
@@ -394,77 +365,125 @@ namespace EmojiGenerator
         {
             for (int i = layers; i >= 1; i--)
             {
-                float spread = (i - 1) * 0.8f * scale;
-                float dy = i * 1.05f * scale;
+                float spread = (i - 1) * 0.7f * scale;
+                float dy = i * 1.0f * scale;
                 var shadowRect = new RectangleF(
                     cardRect.X - spread,
                     cardRect.Y + dy - spread * 0.35f,
                     cardRect.Width + spread * 2f,
-                    cardRect.Height + spread * 1.35f);
+                    cardRect.Height + spread * 1.3f);
                 int alpha = Math.Max(3, baseAlpha / (i + 1));
                 using (GraphicsPath path = RoundedRect(shadowRect, radius + spread))
-                using (var brush = new SolidBrush(Color.FromArgb(alpha, 16, 15, 13)))
+                using (var brush = new SolidBrush(Color.FromArgb(alpha, Theme.Ink)))
                 {
                     g.FillPath(brush, path);
                 }
             }
         }
 
+        private static readonly Dictionary<int, Bitmap> halftoneTiles = new Dictionary<int, Bitmap>();
+        private static readonly Dictionary<int, TextureBrush> halftoneBrushes = new Dictionary<int, TextureBrush>();
+
+        private static TextureBrush GetHalftoneBrush(int pitch)
+        {
+            TextureBrush brush;
+            if (halftoneBrushes.TryGetValue(pitch, out brush)) return brush;
+            Bitmap tile;
+            if (!halftoneTiles.TryGetValue(pitch, out tile))
+            {
+                tile = new Bitmap(pitch, pitch, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                using (Graphics tg = Graphics.FromImage(tile))
+                using (var dot = new SolidBrush(Theme.Ink))
+                {
+                    tg.Clear(Color.Transparent);
+                    tg.SmoothingMode = SmoothingMode.AntiAlias;
+                    float d = Math.Max(1.8f, pitch * 0.34f);
+                    tg.FillEllipse(dot, 0.4f, 0.4f, d, d);
+                    tg.FillEllipse(dot, pitch * 0.5f + 0.4f, pitch * 0.5f + 0.4f, d, d);
+                }
+                halftoneTiles[pitch] = tile;
+            }
+            brush = new TextureBrush(tile, WrapMode.Tile);
+            halftoneBrushes[pitch] = brush;
+            return brush;
+        }
+
+        internal static void FillHalftonePattern(Graphics g, Rectangle rect, float scale, bool fillWhiteBase)
+        {
+            if (rect.Width <= 0 || rect.Height <= 0) return;
+            if (fillWhiteBase)
+            {
+                using (var white = new SolidBrush(Theme.Surface))
+                    g.FillRectangle(white, rect);
+            }
+            int pitch = Math.Max(6, (int)Math.Round(7.5f * scale));
+            g.FillRectangle(GetHalftoneBrush(pitch), rect);
+        }
+
+        // Localized right & bottom manga screen-tone edge shadow ONLY outside panel bounds.
+        internal static void DrawHalftoneEdgeShadow(Graphics g, Rectangle panelBounds, int offsetPx, float scale)
+        {
+            if (panelBounds.Width <= 0 || panelBounds.Height <= 0 || offsetPx <= 0) return;
+            int pitch = Math.Max(5, (int)Math.Round(6f * scale));
+            TextureBrush brush = GetHalftoneBrush(pitch);
+            var rightStrip = new Rectangle(
+                panelBounds.Right,
+                panelBounds.Top + offsetPx,
+                offsetPx,
+                Math.Max(0, panelBounds.Height));
+            var bottomStrip = new Rectangle(
+                panelBounds.Left + offsetPx,
+                panelBounds.Bottom,
+                Math.Max(0, panelBounds.Width - offsetPx),
+                offsetPx);
+            if (rightStrip.Width > 0 && rightStrip.Height > 0) g.FillRectangle(brush, rightStrip);
+            if (bottomStrip.Width > 0 && bottomStrip.Height > 0) g.FillRectangle(brush, bottomStrip);
+        }
+
         internal static void DrawFocusRing(Graphics g, RectangleF rect, float radius, float scale)
         {
-            float penWidth = Math.Max(1.4f, 1.6f * scale);
+            float penWidth = Math.Max(1.8f, 2f * scale);
+            RectangleF haloRect = RectangleF.Inflate(rect, 1f, 1f);
+            using (GraphicsPath haloPath = RoundedRect(haloRect, radius))
             using (GraphicsPath path = RoundedRect(rect, radius))
-            using (var pen = new Pen(Color.FromArgb(205, Theme.Accent), penWidth))
+            using (var halo = new Pen(Theme.Surface, penWidth + 2f))
+            using (var pen = new Pen(Theme.Ink, penWidth))
             {
+                g.DrawPath(halo, haloPath);
                 g.DrawPath(pen, path);
             }
         }
 
         internal static void DrawSealMark(Graphics g, RectangleF rect, bool showInnerFrame)
         {
-            float s = Math.Min(rect.Width, rect.Height);
-            if (s < 8f) return;
-            float x = rect.X + (rect.Width - s) / 2f;
-            float y = rect.Y + (rect.Height - s) / 2f;
-            var sq = new RectangleF(x, y, s, s);
-            float radius = Math.Max(1.5f, s * 0.11f);
-
-            using (GraphicsPath bg = RoundedRect(sq, radius))
-            using (var fill = new SolidBrush(Theme.Accent))
+            float size = Math.Min(rect.Width, rect.Height);
+            if (size < 4f) return;
+            GraphicsState state = g.Save();
+            try
             {
-                g.FillPath(fill, bg);
-            }
-
-            if (showInnerFrame && s >= 16f)
-            {
-                float inset = Math.Max(1.8f, s * 0.085f);
-                var inner = new RectangleF(sq.X + inset, sq.Y + inset, sq.Width - inset * 2f, sq.Height - inset * 2f);
-                using (GraphicsPath frame = RoundedRect(inner, Math.Max(1f, radius * 0.55f)))
-                using (var pen = new Pen(Color.FromArgb(130, Theme.AccentInk), Math.Max(0.9f, s * 0.032f)))
+                g.TranslateTransform(rect.X + (rect.Width - size) / 2f, rect.Y + (rect.Height - size) / 2f);
+                g.ScaleTransform(size / 32f, size / 32f);
+                using (var bg = new SolidBrush(Theme.Ink))
+                using (var pen = new Pen(Theme.Surface, 2.2f))
                 {
-                    g.DrawPath(pen, frame);
+                    g.FillRectangle(bg, 1f, 1f, 30f, 30f);
+                    pen.LineJoin = LineJoin.Miter;
+                    g.DrawLines(pen, new[]
+                    {
+                        new PointF(6f, 7f), new PointF(26f, 7f), new PointF(26f, 20f),
+                        new PointF(15f, 20f), new PointF(9.5f, 25.5f), new PointF(9.5f, 20f),
+                        new PointF(6f, 20f), new PointF(6f, 7f)
+                    });
+                    using (var thin = new Pen(Theme.Surface, 1.8f))
+                    {
+                        g.DrawLine(thin, 10.5f, 11.8f, 21.5f, 11.8f);
+                        if (showInnerFrame) g.DrawLine(thin, 10.5f, 15.8f, 17.2f, 15.8f);
+                    }
                 }
             }
-
-            // Minimal incised speech bubble + tail in warm paper ink
-            using (var white = new SolidBrush(Theme.AccentInk))
+            finally
             {
-                g.FillEllipse(white, x + s * 0.22f, y + s * 0.21f, s * 0.56f, s * 0.43f);
-                g.FillEllipse(white, x + s * 0.34f, y + s * 0.67f, s * 0.13f, s * 0.10f);
-                g.FillEllipse(white, x + s * 0.26f, y + s * 0.77f, s * 0.08f, s * 0.068f);
-            }
-
-            if (s >= 18f)
-            {
-                using (var line = new Pen(Theme.Accent, Math.Max(1.2f, s * 0.058f))
-                {
-                    StartCap = LineCap.Round,
-                    EndCap = LineCap.Round
-                })
-                {
-                    g.DrawLine(line, x + s * 0.36f, y + s * 0.38f, x + s * 0.64f, y + s * 0.38f);
-                    g.DrawLine(line, x + s * 0.41f, y + s * 0.49f, x + s * 0.59f, y + s * 0.49f);
-                }
+                g.Restore(state);
             }
         }
 

@@ -469,7 +469,7 @@ namespace EmojiGenerator
     {
         private ButtonVariant variant = ButtonVariant.Secondary;
         private float scaleFactor = 1f;
-        private float cornerRadiusDip = 3f;
+        private float cornerRadiusDip = 0f;
         private bool hovered;
         private bool pressed;
         private bool keyPressed;
@@ -644,15 +644,15 @@ namespace EmojiGenerator
             }
 
             bool isDown = pressed || keyPressed;
-            float shadowBottom = variant == ButtonVariant.Primary ? Math.Max(1.5f, 1.8f * scaleFactor) : Math.Max(1f, 1f * scaleFactor);
+            float shadowBottom = variant == ButtonVariant.Primary ? Math.Max(2f, 2.5f * scaleFactor) : Math.Max(1.5f, 1.8f * scaleFactor);
             float insetX = Math.Max(0.5f, 0.8f * scaleFactor);
             float insetTop = Math.Max(0.5f, 0.8f * scaleFactor);
             var body = new RectangleF(
                 insetX,
-                insetTop + (isDown ? Math.Max(0.5f, 0.8f * scaleFactor) : 0f),
-                Math.Max(2f, Width - insetX * 2f - 1f),
+                insetTop + (isDown ? Math.Max(1f, 1.2f * scaleFactor) : (hovered ? -Math.Max(0.5f, 0.8f * scaleFactor) : 0f)),
+                Math.Max(2f, Width - insetX * 2f - 2f),
                 Math.Max(2f, Height - insetTop - shadowBottom - 1f));
-            float radius = cornerRadiusDip * scaleFactor;
+            float radius = 0f;
 
             Color fillColor;
             Color borderColor;
@@ -748,7 +748,6 @@ namespace EmojiGenerator
         private readonly ToolStripMenuItem menuDelete;
         private readonly ToolStripMenuItem menuSelectAll;
         private float scaleFactor = 1f;
-        private float cornerRadiusDip = 3f;
         private bool hovered;
         private bool focused;
         private bool multiline;
@@ -1025,10 +1024,17 @@ namespace EmojiGenerator
             }
 
             var rect = new RectangleF(1f, 1f, Math.Max(2f, Width - 3f), Math.Max(2f, Height - 3f));
-            float radius = cornerRadiusDip * scaleFactor;
-            Color bg = !Enabled ? Theme.DisabledSurface : (focused ? Theme.Surface : Theme.InputBg);
-            Color border = !Enabled ? Theme.DisabledBorder : (focused ? Theme.Accent : (hovered ? Theme.BorderStrong : Theme.Border));
-            float borderWidth = focused ? Math.Max(1.4f, 1.6f * scaleFactor) : 1f;
+            float radius = 0f;
+            Color bg = !Enabled ? Theme.DisabledSurface : Theme.Surface;
+            Color border = !Enabled ? Theme.DisabledBorder : Theme.Ink;
+            float borderWidth = focused ? Math.Max(1.8f, 2f * scaleFactor) : Math.Max(1.3f, 1.5f * scaleFactor);
+
+            if (Enabled && (focused || hovered))
+            {
+                float off = focused ? Math.Max(2f, 2.5f * scaleFactor) : Math.Max(1.5f, 2f * scaleFactor);
+                using (var sh = new SolidBrush(Color.FromArgb(focused ? 36 : 24, Theme.Ink)))
+                    g.FillRectangle(sh, rect.X + off, rect.Y + off, rect.Width - off * 0.4f, rect.Height - off * 0.4f);
+            }
 
             using (GraphicsPath path = PaintHelper.RoundedRect(rect, radius))
             using (var fill = new SolidBrush(bg))
@@ -1253,10 +1259,10 @@ namespace EmojiGenerator
 
                 bool active = Focused || dropped;
                 var rect = new RectangleF(1f, 1f, Math.Max(2f, w - 3f), Math.Max(2f, h - 3f));
-                float radius = 3f * scaleFactor;
-                Color bg = !Enabled ? Theme.DisabledSurface : (active || hovered ? Theme.Surface : Theme.InputBg);
-                Color border = !Enabled ? Theme.DisabledBorder : (active ? Theme.Accent : (hovered ? Theme.BorderStrong : Theme.Border));
-                float borderW = active ? Math.Max(1.4f, 1.6f * scaleFactor) : 1f;
+                float radius = 0f;
+                Color bg = !Enabled ? Theme.DisabledSurface : Theme.Surface;
+                Color border = !Enabled ? Theme.DisabledBorder : (active || hovered ? Theme.Ink : Theme.BorderStrong);
+                float borderW = active ? Math.Max(1.6f, 1.8f * scaleFactor) : Math.Max(1.2f, 1.4f * scaleFactor);
 
                 using (GraphicsPath path = PaintHelper.RoundedRect(rect, radius))
                 using (var fill = new SolidBrush(bg))

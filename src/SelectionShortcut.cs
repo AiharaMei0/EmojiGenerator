@@ -1,4 +1,5 @@
 using System;
+using System.Drawing;
 using System.Media;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -19,7 +20,12 @@ namespace EmojiGenerator
             this.report = report;
         }
 
-        internal async void Replace(Template template, Typeface font, TextStyle style, Keys triggerKey)
+        internal void Replace(Template template, Typeface font, TextStyle style, Keys triggerKey)
+        {
+            Replace(template, font, style, triggerKey, null);
+        }
+
+        internal async void Replace(Template template, Typeface font, TextStyle style, Keys triggerKey, RectangleF? bubbleOverride)
         {
             if (running) return;
             running = true;
@@ -36,7 +42,7 @@ namespace EmojiGenerator
                 if (useClipboard) text = (await SelectionInput.ReadAsync(target)).Text;
                 if (owner.IsDisposed) return;
 
-                using (RenderedImage result = BubbleRenderer.Render(template, font, text, style))
+                using (RenderedImage result = BubbleRenderer.Render(template, font, text, style, bubbleOverride))
                 {
                     var image = new ImageClipboard.Payload(result.Bitmap);
                     string current;

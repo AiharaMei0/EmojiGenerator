@@ -5,7 +5,14 @@ using System.Windows.Forms;
 
 namespace EmojiGenerator
 {
-    internal sealed class ImageCanvas : Control
+    internal enum CanvasEditMode
+    {
+        None,
+        Text,
+        Move
+    }
+
+    internal sealed class ImageCanvas : Control, IAmbientSurface
     {
         [Flags]
         private enum SelectionDrag
@@ -29,26 +36,99 @@ namespace EmojiGenerator
         private Bitmap picture;
         private bool ellipse = true;
         private bool darkMount = true;
+        private bool selectionEnabled;
         private SelectionDrag dragMode;
+        private SelectionDrag hoverMode;
         private PointF dragStart;
         private RectangleF selectionAtDragStart;
         private float scaleFactor = 1f;
         private string emptyMessage = "选择一张图片素材";
+        private Bitmap selectionBackdrop;
+        private Color backdropColor;
+        private Bitmap artPlate;
+        private Rectangle artPlateRect;
+        private Size artPlateClientSize;
 
-        internal bool SelectionEnabled { get; set; }
+        // V2 main-editor extensions: breathing monochrome backdrop, liquid wave overlay, real bubble move/text click
+        private MotionEngine motion;
+        private CanvasEditMode editMode = CanvasEditMode.None;
+        private RectangleF activeBubble;
+        private bool bubbleHovered;
+        private bool movingBubble;
+        private PointF moveStartNorm;
+        private RectangleF bubbleAtMoveStart;
+        private Font moveHintFont;
+
+        internal bool SelectionEnabled
+        {
+            get { return selectionEnabled; }
+            set
+            {
+                if (selectionEnabled == value) return;
+                selectionEnabled = value;
+                TabStop = value;
+                ClearBackdrop();
+                Invalidate();
+            }
+        }
+
         internal RectangleF Selection { get; private set; }
         internal event EventHandler SelectionChanged;
+
+        internal event Action<RectangleF> BubbleMoved;
+        internal event EventHandler BubbleMoveCommitted;
+        internal event EventHandler BubbleTextClicked;
+        internal event EventHandler BubbleResetRequested;
+
+        internal CanvasEditMode EditMode
+        {
+            get { return editMode; }
+            set
+            {
+                if (editMode == value) return;
+                editMode = value;
+                movingBubble = false;
+                bubbleHovered = false;
+                if (!selectionEnabled) Cursor = Cursors.Default;
+                InvalidateBubbleRegion();
+            }
+        }
+
+        internal RectangleF ActiveBubble
+        {
+            get { return activeBubble; }
+            set
+            {
+                if (activeBubble == value) return;
+                InvalidateBubbleRegion();
+                activeBubble = value;
+                InvalidateBubbleRegion();
+            }
+        }
+
+        internal Font MoveHintFont
+        {
+            get { return moveHintFont; }
+            set { moveHintFont = value; Invalidate(); }
+        }
 
         internal bool DarkMount
         {
             get { return darkMount; }
-            set { darkMount = value; Invalidate(); }
+            set { if (darkMount != value) { darkMount = value; ClearBackdrop(); Invalidate(); } }
         }
 
         internal float ScaleFactor
         {
             get { return scaleFactor; }
-            set { scaleFactor = Math.Max(0.75f, value); Invalidate(); }
+            set
+            {
+                float next = Math.Max(0.75f, value);
+                if (scaleFactor == next) return;
+                scaleFactor = next;
+                ClearBackdrop();
+                Invalidate();
+            }
         }
 
         internal string EmptyMessage
@@ -60,7 +140,7 @@ namespace EmojiGenerator
         internal Bitmap Picture
         {
             get { return picture; }
-            set { picture = value; Invalidate(); }
+            set { picture = value; ClearBackdrop(); Invalidate(); }
         }
 
         internal bool Ellipse
@@ -72,14 +152,63 @@ namespace EmojiGenerator
         internal ImageCanvas()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
-                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
             TabStop = false;
+            BackColor = Theme.MountBg;
+        }
+
+        internal void AttachMotion(MotionEngine engine)
+        {
+            motion = engine;
+            if (motion != null)
+            {
+                motion.RegisterFieldTarget(this);
+            }
+        }
+
+        internal void ClearBackdrop()
+        {
+            if (selectionBackdrop != null)
+            {
+                selectionBackdrop.Dispose();
+                selectionBackdrop = null;
+            }
+            if (artPlate != null)
+            {
+                artPlate.Dispose();
+                artPlate = null;
+                artPlateRect = Rectangle.Empty;
+            }
+        }
+
+        public void InvalidateAmbientMargins()
+        {
+            if (IsDisposed || !Visible || Width <= 0 || Height <= 0) return;
+            RectangleF area = DisplayBounds();
+            if (area.IsEmpty)
+            {
+                Invalidate();
+                return;
+            }
+            int mat = (int)Math.Ceiling(MatThickness()) + 4;
+            Rectangle inner = Rectangle.Round(RectangleF.Inflate(area, mat, mat));
+            inner.Intersect(ClientRectangle);
+
+            if (inner.Top > 0) Invalidate(new Rectangle(0, 0, Width, inner.Top));
+            if (inner.Bottom < Height) Invalidate(new Rectangle(0, inner.Bottom, Width, Height - inner.Bottom));
+            if (inner.Left > 0) Invalidate(new Rectangle(0, inner.Top, inner.Left, inner.Height));
+            if (inner.Right < Width) Invalidate(new Rectangle(inner.Right, inner.Top, Width - inner.Right, inner.Height));
         }
 
         private float MatThickness()
         {
             float minDim = Math.Min(Width, Height);
-            return Math.Max(4f, Math.Min(6.5f * scaleFactor, minDim * 0.024f));
+            return Math.Max(3f, Math.Min(5.5f * scaleFactor, minDim * 0.02f));
+        }
+
+        internal RectangleF GetImageDisplayBounds()
+        {
+            return DisplayBounds();
         }
 
         private RectangleF DisplayBounds()
@@ -87,7 +216,7 @@ namespace EmojiGenerator
             if (picture == null) return RectangleF.Empty;
             float minDim = Math.Min(Width, Height);
             float mat = MatThickness();
-            float outerMargin = Math.Max(12f, Math.Min(30f * scaleFactor, minDim * 0.085f));
+            float outerMargin = Math.Max(14f, Math.Min(28f * scaleFactor, minDim * 0.075f));
             float totalInset = outerMargin + mat;
             float availW = Width - totalInset * 2f;
             float availH = Height - totalInset * 2f;
@@ -109,89 +238,304 @@ namespace EmojiGenerator
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-
             Color bg = darkMount ? Theme.MountBg : (Parent != null ? Parent.BackColor : Theme.Stage);
-            using (var clear = new SolidBrush(bg))
+            RectangleF area = DisplayBounds();
+
+            if (SelectionEnabled && !area.IsEmpty)
             {
-                g.FillRectangle(clear, ClientRectangle);
+                // The imported image stays fixed while the eight selection handles move.
+                if (selectionBackdrop == null || selectionBackdrop.Size != ClientSize || backdropColor != bg)
+                {
+                    ClearBackdrop();
+                    selectionBackdrop = new Bitmap(Math.Max(1, Width), Math.Max(1, Height), System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                    using (Graphics buffer = Graphics.FromImage(selectionBackdrop))
+                        DrawMount(buffer, area, bg, false, ClientRectangle);
+                    backdropColor = bg;
+                }
+                g.DrawImageUnscaled(selectionBackdrop, 0, 0);
+            }
+            else
+            {
+                DrawMount(g, area, bg, motion != null, e.ClipRectangle);
             }
 
-            RectangleF area = DisplayBounds();
             if (area.IsEmpty)
             {
                 Color emptyColor = darkMount ? Theme.MountMuted : Theme.Muted;
                 TextRenderer.DrawText(g, emptyMessage, Font, ClientRectangle, emptyColor,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                if (motion != null) motion.PaintLiquidOverlay(g, this);
                 return;
             }
 
-            // Thin paper-colored mat border framing the artwork on the dark mounting surface
-            float mat = (float)Math.Round(MatThickness());
-            var matRect = new RectangleF(
-                area.X - mat,
-                area.Y - mat,
-                area.Width + mat * 2f,
-                area.Height + mat * 2f);
-
-            if (darkMount)
+            if (SelectionEnabled && !Selection.IsEmpty)
             {
-                // Quiet physical print depth on dark olive-ink board
-                for (int i = 3; i >= 1; i--)
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                DrawSelection(g, area);
+            }
+            else if (!SelectionEnabled && editMode != CanvasEditMode.None && !activeBubble.IsEmpty)
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                DrawBubbleEditOverlay(g, area);
+            }
+
+            if (SelectionEnabled && Focused && ShowFocusCues)
+            {
+                Rectangle focus = Rectangle.Round(area);
+                focus.Inflate(2, 2);
+                ControlPaint.DrawFocusRectangle(g, focus, Theme.Accent, Theme.MatPaper);
+            }
+
+            // Screen-only decorative liquid ink wavefront (NEVER touches exported/copied bitmaps!)
+            if (motion != null)
+            {
+                motion.PaintLiquidOverlay(g, this);
+            }
+        }
+
+        private void EnsureArtPlate(RectangleF area)
+        {
+            float mat = (float)Math.Round(MatThickness());
+            RectangleF matRect = RectangleF.Inflate(area, mat, mat);
+            int padShX = Math.Max(3, (int)Math.Ceiling(3f * scaleFactor));
+            int padShY = Math.Max(4, (int)Math.Ceiling(4f * scaleFactor));
+            Rectangle plateBounds = new Rectangle(
+                (int)Math.Floor(matRect.X) - 1,
+                (int)Math.Floor(matRect.Y) - 1,
+                (int)Math.Ceiling(matRect.Width) + padShX + 2,
+                (int)Math.Ceiling(matRect.Height) + padShY + 2);
+
+            if (artPlate != null && artPlateClientSize == ClientSize && artPlateRect == plateBounds)
+                return;
+
+            if (artPlate != null) artPlate.Dispose();
+            artPlateRect = plateBounds;
+            artPlateClientSize = ClientSize;
+            artPlate = new Bitmap(Math.Max(1, plateBounds.Width), Math.Max(1, plateBounds.Height),
+                System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+
+            using (Graphics pg = Graphics.FromImage(artPlate))
+            {
+                pg.Clear(Color.Transparent);
+                pg.TranslateTransform(-plateBounds.X, -plateBounds.Y);
+
+                // Soft crisp paper drop shadow behind pure-white emoji mat
+                using (var shadow = new SolidBrush(Color.FromArgb(16, Theme.Ink)))
+                    pg.FillRectangle(shadow, matRect.X + 2f * scaleFactor, matRect.Y + 3f * scaleFactor, matRect.Width, matRect.Height);
+                using (var matFill = new SolidBrush(Theme.MatPaper))
+                using (var matEdge = new Pen(Theme.MatOuterEdge, Math.Max(1.2f, 1.4f * scaleFactor)))
                 {
-                    float spread = i * 1.4f * scaleFactor;
-                    float dy = i * 1.6f * scaleFactor;
-                    var shadow = new RectangleF(
-                        matRect.X - spread * 0.5f,
-                        matRect.Y + dy,
-                        matRect.Width + spread,
-                        matRect.Height + spread * 0.6f);
-                    using (var sb = new SolidBrush(Color.FromArgb(32 / i, 8, 9, 7)))
+                    pg.FillRectangle(matFill, matRect);
+                    pg.DrawRectangle(matEdge, matRect.X, matRect.Y, matRect.Width, matRect.Height);
+                }
+
+                DrawCheckerboard(pg, area);
+                GraphicsState imgState = pg.Save();
+                try
+                {
+                    pg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    pg.PixelOffsetMode = PixelOffsetMode.Half;
+                    pg.DrawImage(picture, area);
+                }
+                finally
+                {
+                    pg.Restore(imgState);
+                }
+
+                using (var innerEdge = new Pen(Theme.MatInnerEdge, 1f))
+                    pg.DrawRectangle(innerEdge, area.X - 0.5f, area.Y - 0.5f, area.Width + 1f, area.Height + 1f);
+            }
+        }
+
+        private void DrawMount(Graphics g, RectangleF area, Color bg, bool useBreathingField, Rectangle clipRect)
+        {
+            Rectangle[] occluded = null;
+            RectangleF matRect = RectangleF.Empty;
+            if (!area.IsEmpty)
+            {
+                float mat = (float)Math.Round(MatThickness());
+                matRect = RectangleF.Inflate(area, mat, mat);
+                occluded = new[] { Rectangle.Round(matRect) };
+            }
+
+            if (useBreathingField && motion != null)
+            {
+                motion.PaintBreathingField(g, this, clipRect, bg, 16f, 44, 0.92f, true, 12, occluded);
+            }
+            else
+            {
+                g.Clear(bg);
+                g.SmoothingMode = SmoothingMode.None;
+                if (darkMount)
+                {
+                    int pitch = Math.Max(11, (int)Math.Round(15 * scaleFactor));
+                    using (var tile = new Bitmap(pitch, pitch))
                     {
-                        g.FillRectangle(sb, shadow);
+                        int dotSize = Math.Max(1, (int)Math.Round(scaleFactor));
+                        using (Graphics dots = Graphics.FromImage(tile))
+                        using (var ink = new SolidBrush(Color.FromArgb(30, Theme.Ink)))
+                            dots.FillRectangle(ink, pitch / 2, pitch / 2, dotSize, dotSize);
+                        using (var raster = new TextureBrush(tile, WrapMode.Tile))
+                            g.FillRectangle(raster, ClientRectangle);
                     }
                 }
             }
 
-            using (var matFill = new SolidBrush(Theme.MatPaper))
-            using (var matOuter = new Pen(darkMount ? Theme.MatOuterEdge : Theme.Border, 1f))
+            if (darkMount) DrawStageCornerMarks(g);
+            if (area.IsEmpty) return;
+
+            // Fast cached plate blit (zero repeated HighQualityBicubic resampling, skipped during idle margin paints!)
+            EnsureArtPlate(area);
+            if (g.IsVisible(artPlateRect))
             {
-                g.FillRectangle(matFill, matRect);
-                g.DrawRectangle(matOuter, matRect.X, matRect.Y, matRect.Width, matRect.Height);
+                g.DrawImageUnscaled(artPlate, artPlateRect.X, artPlateRect.Y);
             }
+            if (darkMount) DrawCropMarks(g, matRect);
+        }
 
-            // Neutral light checkerboard strictly inside image bounds for transparent PNGs
-            DrawCheckerboard(g, area);
-
-            // Render original artwork unmodified (no color tint, no added border in export)
-            GraphicsState imgState = g.Save();
-            try
+        private void InvalidateBubbleRegion()
+        {
+            if (!IsHandleCreated) return;
+            RectangleF area = DisplayBounds();
+            if (area.IsEmpty || activeBubble.IsEmpty)
             {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.Half;
-                g.DrawImage(picture, area);
+                Invalidate();
+                return;
             }
-            finally
+            RectangleF rect = MapNormalizedRect(activeBubble, area);
+            int padX = Math.Max(48, (int)Math.Ceiling(86f * scaleFactor));
+            int padY = Math.Max(34, (int)Math.Ceiling(42f * scaleFactor));
+            Rectangle dirty = Rectangle.Round(RectangleF.Inflate(rect, padX, padY));
+            dirty.Intersect(ClientRectangle);
+            if (!dirty.IsEmpty) Invalidate(dirty);
+        }
+
+        private void DrawStageCornerMarks(Graphics g)
+        {
+            int inset = Math.Max(8, (int)Math.Round(12f * scaleFactor));
+            int len = Math.Max(10, (int)Math.Round(14f * scaleFactor));
+            if (Width < inset * 2 + len * 2 || Height < inset * 2 + len * 2) return;
+            using (var pen = new Pen(Color.FromArgb(182, 182, 174), Math.Max(1.2f, 1.4f * scaleFactor)))
             {
-                g.Restore(imgState);
+                // Top-left
+                g.DrawLine(pen, inset, inset, inset + len, inset);
+                g.DrawLine(pen, inset, inset, inset, inset + len);
+                // Top-right
+                g.DrawLine(pen, Width - inset - len, inset, Width - inset, inset);
+                g.DrawLine(pen, Width - inset, inset, Width - inset, inset + len);
+                // Bottom-left
+                g.DrawLine(pen, inset, Height - inset, inset + len, Height - inset);
+                g.DrawLine(pen, inset, Height - inset - len, inset, Height - inset);
+                // Bottom-right
+                g.DrawLine(pen, Width - inset - len, Height - inset, Width - inset, Height - inset);
+                g.DrawLine(pen, Width - inset, Height - inset - len, Width - inset, Height - inset);
             }
+        }
 
-            // Crisp hairline aperture separating artwork from thin paper mat
-            using (var innerEdge = new Pen(Theme.MatInnerEdge, 1f))
+        private void DrawCropMarks(Graphics g, RectangleF frame)
+        {
+            float margin = Math.Min(Math.Min(frame.Left, Width - frame.Right), Math.Min(frame.Top, Height - frame.Bottom));
+            float length = Math.Min(7f * scaleFactor, (margin - 3f) * .55f);
+            if (length < 3f) return;
+            float gap = Math.Max(2f, length * .48f);
+            using (var pen = new Pen(Color.FromArgb(138, Theme.MountMuted), Math.Max(1f, scaleFactor)))
             {
-                g.DrawRectangle(innerEdge, area.X - 0.5f, area.Y - 0.5f, area.Width + 1f, area.Height + 1f);
+                for (int i = 0; i < 4; i++)
+                {
+                    int dx = (i & 1) == 0 ? -1 : 1, dy = i < 2 ? -1 : 1;
+                    float x = dx < 0 ? frame.Left : frame.Right, y = dy < 0 ? frame.Top : frame.Bottom;
+                    g.DrawLine(pen, x + dx * gap, y, x + dx * (gap + length), y);
+                    g.DrawLine(pen, x, y + dy * gap, x, y + dy * (gap + length));
+                }
             }
+        }
 
-            if (Selection.IsEmpty) return;
+        private void DrawBubbleEditOverlay(Graphics g, RectangleF area)
+        {
+            RectangleF rect = MapNormalizedRect(activeBubble, area);
+            if (rect.Width < 4f || rect.Height < 4f) return;
 
+            if (editMode == CanvasEditMode.Text)
+            {
+                // Keep artwork 100% spotless at rest; reveal delicate dashed bubble hint only on hover!
+                if (!bubbleHovered) return;
+                using (var fill = new SolidBrush(Color.FromArgb(10, Theme.Ink)))
+                using (var edge = new Pen(Color.FromArgb(145, Theme.Ink), Math.Max(1.3f, 1.5f * scaleFactor)))
+                {
+                    edge.DashStyle = DashStyle.Custom;
+                    edge.DashPattern = new[] { 4f, 3f };
+                    if (Ellipse)
+                    {
+                        g.FillEllipse(fill, rect);
+                        g.DrawEllipse(edge, rect);
+                    }
+                    else
+                    {
+                        g.FillRectangle(fill, rect);
+                        g.DrawRectangle(edge, rect.X, rect.Y, rect.Width, rect.Height);
+                    }
+                }
+            }
+            else if (editMode == CanvasEditMode.Move)
+            {
+                float sw = Math.Max(1.4f, 1.5f * scaleFactor);
+                using (var fill = new SolidBrush(Color.FromArgb(movingBubble ? 20 : 10, Theme.Ink)))
+                using (var halo = new Pen(Color.FromArgb(220, Theme.Surface), sw + 1.8f))
+                using (var edge = new Pen(Theme.Ink, sw))
+                {
+                    g.FillRectangle(fill, rect);
+                    g.DrawRectangle(halo, rect.X, rect.Y, rect.Width, rect.Height);
+                    g.DrawRectangle(edge, rect.X, rect.Y, rect.Width, rect.Height);
+                }
+
+                // 4 crisp white-filled ink corner anchors
+                float r = Math.Max(3.2f, 3.6f * scaleFactor);
+                using (var wb = new SolidBrush(Theme.Surface))
+                using (var ep = new Pen(Theme.Ink, Math.Max(1.3f, 1.5f * scaleFactor)))
+                {
+                    PointF[] corners =
+                    {
+                        new PointF(rect.Left, rect.Top),
+                        new PointF(rect.Right, rect.Top),
+                        new PointF(rect.Left, rect.Bottom),
+                        new PointF(rect.Right, rect.Bottom)
+                    };
+                    for (int i = 0; i < corners.Length; i++)
+                    {
+                        g.FillRectangle(wb, corners[i].X - r, corners[i].Y - r, r * 2f, r * 2f);
+                        g.DrawRectangle(ep, corners[i].X - r, corners[i].Y - r, r * 2f, r * 2f);
+                    }
+                }
+
+                // Crisp ink hint pill above the move frame
+                const string tip = "按住拖动位置 · 双击复位";
+                Font tf = moveHintFont ?? Font;
+                Size sz = TextRenderer.MeasureText(tip, tf, new Size(int.MaxValue, int.MaxValue),
+                    TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                int pw = sz.Width + Math.Max(12, (int)Math.Round(14f * scaleFactor));
+                int ph = sz.Height + Math.Max(4, (int)Math.Round(5f * scaleFactor));
+                int px = Math.Max(4, Math.Min(Width - pw - 4, (int)Math.Round(rect.X + (rect.Width - pw) / 2f)));
+                int py = (int)Math.Round(rect.Top) - ph - Math.Max(6, (int)Math.Round(7f * scaleFactor));
+                if (py < 4) py = (int)Math.Round(rect.Bottom) + Math.Max(6, (int)Math.Round(7f * scaleFactor));
+                var pill = new Rectangle(px, py, pw, ph);
+                using (var pb = new SolidBrush(Theme.Ink))
+                    g.FillRectangle(pb, pill);
+                TextRenderer.DrawText(g, tip, tf, pill, Theme.Surface,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+            }
+        }
+
+        private void DrawSelection(Graphics g, RectangleF area)
+        {
             RectangleF selected = SelectionBounds(area);
             if (selected.Width < 1f || selected.Height < 1f) return;
 
+            SelectionDrag active = dragMode == SelectionDrag.None ? hoverMode : dragMode;
+            bool highlighted = active != SelectionDrag.None && active != SelectionDrag.Create;
             float strokeW = Math.Max(1.6f, 2f * scaleFactor);
-            using (var fill = new SolidBrush(Color.FromArgb(32, Theme.Accent)))
+            using (var fill = new SolidBrush(Color.FromArgb(highlighted ? 32 : 16, Theme.Ink)))
             using (var halo = new Pen(Color.FromArgb(230, Theme.Surface), strokeW + 2f))
-            using (var edge = new Pen(Theme.Accent, strokeW) { DashStyle = DashStyle.Dash })
+            using (var edge = new Pen(Theme.Ink, strokeW) { DashStyle = highlighted ? DashStyle.Solid : DashStyle.Dash })
             {
                 if (Ellipse)
                 {
@@ -209,18 +553,18 @@ namespace EmojiGenerator
 
             if (!SelectionEnabled) return;
 
-            // An ellipse uses the same resize frame as a rectangular selection.
             if (Ellipse)
             {
-                using (var frame = new Pen(Color.FromArgb(170, Theme.Surface)) { DashStyle = DashStyle.Dot })
+                using (var frame = new Pen(Color.FromArgb(165, Theme.Ink)) { DashStyle = DashStyle.Dot })
                 {
                     g.DrawRectangle(frame, selected.X, selected.Y, selected.Width, selected.Height);
                 }
             }
 
-            float dotR = Math.Max(2.5f, 3f * scaleFactor);
+            float dotR = Math.Max(3f, 3.4f * scaleFactor);
             using (var dotFill = new SolidBrush(Theme.Surface))
-            using (var dotEdge = new Pen(Theme.Accent, Math.Max(1.3f, 1.5f * scaleFactor)))
+            using (var activeFill = new SolidBrush(Theme.Ink))
+            using (var dotEdge = new Pen(Theme.Ink, Math.Max(1.3f, 1.5f * scaleFactor)))
             {
                 foreach (SelectionDrag handle in ResizeHandles)
                 {
@@ -228,8 +572,9 @@ namespace EmojiGenerator
                         : HasEdge(handle, SelectionDrag.Right) ? selected.Right : selected.Left + selected.Width / 2f;
                     float y = HasEdge(handle, SelectionDrag.Top) ? selected.Top
                         : HasEdge(handle, SelectionDrag.Bottom) ? selected.Bottom : selected.Top + selected.Height / 2f;
-                    g.FillEllipse(dotFill, x - dotR, y - dotR, dotR * 2f, dotR * 2f);
-                    g.DrawEllipse(dotEdge, x - dotR, y - dotR, dotR * 2f, dotR * 2f);
+                    float radius = handle == active ? dotR + scaleFactor : dotR;
+                    g.FillRectangle(handle == active ? activeFill : dotFill, x - radius, y - radius, radius * 2f, radius * 2f);
+                    g.DrawRectangle(dotEdge, x - radius, y - radius, radius * 2f, radius * 2f);
                 }
             }
         }
@@ -256,9 +601,7 @@ namespace EmojiGenerator
                         for (int x = left, col = 0; x < right; x += step, col++)
                         {
                             if (((row + col) & 1) == 1)
-                            {
                                 g.FillRectangle(dark, x, y, step, step);
-                            }
                         }
                     }
                 }
@@ -272,59 +615,184 @@ namespace EmojiGenerator
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (!SelectionEnabled || e.Button != MouseButtons.Left || dragMode != SelectionDrag.None) return;
+            if (e.Button != MouseButtons.Left) return;
 
             RectangleF area = DisplayBounds();
-            dragMode = HitTestSelection(e.Location, area);
-            if (dragMode == SelectionDrag.None) return;
+            if (SelectionEnabled)
+            {
+                if (dragMode != SelectionDrag.None) return;
+                dragMode = HitTestSelection(e.Location, area);
+                if (dragMode == SelectionDrag.None) return;
 
-            dragStart = Normalize(e.Location, area);
-            selectionAtDragStart = Selection;
-            Cursor = DragCursor(dragMode);
-            Capture = true;
-            DragSelection(e.Location, area);
+                dragStart = Normalize(e.Location, area);
+                selectionAtDragStart = Selection;
+                Cursor = DragCursor(dragMode);
+                Capture = true;
+                DragSelection(e.Location, area);
+                return;
+            }
+
+            if (area.IsEmpty || activeBubble.IsEmpty) return;
+            RectangleF bubbleRect = MapNormalizedRect(activeBubble, area);
+
+            if (editMode == CanvasEditMode.Text)
+            {
+                if (RectangleF.Inflate(bubbleRect, 8f * scaleFactor, 8f * scaleFactor).Contains(e.Location))
+                {
+                    // Defer focus cleanly past native mouse focus processing so input keeps focus reliably!
+                    if (BubbleTextClicked != null)
+                        BeginInvoke(new Action(delegate { if (!IsDisposed && BubbleTextClicked != null) BubbleTextClicked(this, EventArgs.Empty); }));
+                }
+            }
+            else if (editMode == CanvasEditMode.Move)
+            {
+                if (RectangleF.Inflate(bubbleRect, 10f * scaleFactor, 10f * scaleFactor).Contains(e.Location))
+                {
+                    movingBubble = true;
+                    moveStartNorm = Normalize(e.Location, area);
+                    bubbleAtMoveStart = activeBubble;
+                    Capture = true;
+                    Cursor = Cursors.SizeAll;
+                    InvalidateBubbleRegion();
+                }
+            }
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (!SelectionEnabled) return;
-
             RectangleF area = DisplayBounds();
-            if (dragMode == SelectionDrag.None)
+
+            if (SelectionEnabled)
             {
-                Cursor = DragCursor(HitTestSelection(e.Location, area));
+                if (dragMode == SelectionDrag.None)
+                {
+                    SelectionDrag hit = HitTestSelection(e.Location, area);
+                    if (hit != hoverMode)
+                    {
+                        hoverMode = hit;
+                        Invalidate();
+                    }
+                    Cursor = DragCursor(hit);
+                }
+                else if (!area.IsEmpty)
+                {
+                    DragSelection(e.Location, area);
+                }
+                return;
             }
-            else if (!area.IsEmpty)
+
+            if (area.IsEmpty || activeBubble.IsEmpty) return;
+
+            if (movingBubble)
             {
-                DragSelection(e.Location, area);
+                PointF cur = Normalize(e.Location, area);
+                float dx = cur.X - moveStartNorm.X;
+                float dy = cur.Y - moveStartNorm.Y;
+                float nx = Clamp(bubbleAtMoveStart.X + dx, 0f, Math.Max(0f, 1f - bubbleAtMoveStart.Width));
+                float ny = Clamp(bubbleAtMoveStart.Y + dy, 0f, Math.Max(0f, 1f - bubbleAtMoveStart.Height));
+                var next = new RectangleF(nx, ny, bubbleAtMoveStart.Width, bubbleAtMoveStart.Height);
+                if (next != activeBubble)
+                {
+                    InvalidateBubbleRegion();
+                    activeBubble = next;
+                    InvalidateBubbleRegion();
+                    if (BubbleMoved != null) BubbleMoved(next);
+                }
+                return;
             }
+
+            RectangleF bubbleRect = MapNormalizedRect(activeBubble, area);
+            bool hitBubble = RectangleF.Inflate(bubbleRect, 8f * scaleFactor, 8f * scaleFactor).Contains(e.Location);
+            if (hitBubble != bubbleHovered)
+            {
+                bubbleHovered = hitBubble;
+                InvalidateBubbleRegion();
+            }
+
+            if (editMode == CanvasEditMode.Text)
+                Cursor = hitBubble ? Cursors.IBeam : Cursors.Default;
+            else if (editMode == CanvasEditMode.Move)
+                Cursor = hitBubble ? Cursors.SizeAll : Cursors.Default;
+            else
+                Cursor = Cursors.Default;
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            if (e.Button != MouseButtons.Left || dragMode == SelectionDrag.None) return;
+            if (e.Button != MouseButtons.Left) return;
+
+            if (SelectionEnabled)
+            {
+                if (dragMode == SelectionDrag.None) return;
+                RectangleF area = DisplayBounds();
+                if (!area.IsEmpty) DragSelection(e.Location, area);
+                dragMode = SelectionDrag.None;
+                Capture = false;
+                Cursor = DragCursor(HitTestSelection(e.Location, area));
+                return;
+            }
+
+            if (movingBubble)
+            {
+                movingBubble = false;
+                Capture = false;
+                InvalidateBubbleRegion();
+                if (BubbleMoveCommitted != null) BubbleMoveCommitted(this, EventArgs.Empty);
+            }
+        }
+
+        protected override void OnMouseDoubleClick(MouseEventArgs e)
+        {
+            base.OnMouseDoubleClick(e);
+            if (SelectionEnabled || e.Button != MouseButtons.Left || editMode != CanvasEditMode.Move) return;
             RectangleF area = DisplayBounds();
-            if (!area.IsEmpty) DragSelection(e.Location, area);
-            dragMode = SelectionDrag.None;
-            Capture = false;
-            Cursor = DragCursor(HitTestSelection(e.Location, area));
+            if (area.IsEmpty || activeBubble.IsEmpty) return;
+            RectangleF bubbleRect = MapNormalizedRect(activeBubble, area);
+            if (RectangleF.Inflate(bubbleRect, 10f * scaleFactor, 10f * scaleFactor).Contains(e.Location))
+            {
+                if (BubbleResetRequested != null) BubbleResetRequested(this, EventArgs.Empty);
+            }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (hoverMode != SelectionDrag.None)
+            {
+                hoverMode = SelectionDrag.None;
+                Invalidate();
+            }
+            if (bubbleHovered)
+            {
+                bubbleHovered = false;
+                Invalidate();
+            }
         }
 
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
             base.OnMouseCaptureChanged(e);
-            if (!Capture) dragMode = SelectionDrag.None;
+            if (!Capture)
+            {
+                dragMode = SelectionDrag.None;
+                movingBubble = false;
+            }
+        }
+
+        private static RectangleF MapNormalizedRect(RectangleF normalized, RectangleF area)
+        {
+            return new RectangleF(
+                area.X + normalized.X * area.Width,
+                area.Y + normalized.Y * area.Height,
+                normalized.Width * area.Width,
+                normalized.Height * area.Height);
         }
 
         private RectangleF SelectionBounds(RectangleF area)
         {
-            return new RectangleF(
-                area.X + Selection.X * area.Width,
-                area.Y + Selection.Y * area.Height,
-                Selection.Width * area.Width,
-                Selection.Height * area.Height);
+            return MapNormalizedRect(Selection, area);
         }
 
         private SelectionDrag HitTestSelection(Point point, RectangleF area)
@@ -337,7 +805,6 @@ namespace EmojiGenerator
                 RectangleF frame = RectangleF.Inflate(bounds, tolerance, tolerance);
                 if (frame.Contains(point))
                 {
-                    // Leave a grip area in the middle even when the selection is narrow.
                     float insetX = Math.Min(tolerance, bounds.Width / 3f);
                     float insetY = Math.Min(tolerance, bounds.Height / 3f);
                     SelectionDrag edges = SelectionDrag.None;
@@ -432,6 +899,15 @@ namespace EmojiGenerator
             Selection = selection;
             Invalidate();
             if (SelectionChanged != null) SelectionChanged(this, EventArgs.Empty);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                ClearBackdrop();
+            }
+            base.Dispose(disposing);
         }
     }
 }

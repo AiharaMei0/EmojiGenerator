@@ -1,66 +1,97 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
 using System.Windows.Forms;
 
 namespace EmojiGenerator
 {
-    internal sealed class MainForm : ModernForm
+    internal sealed class MainForm : ModernForm, IAmbientSurface
     {
         private readonly Library library;
         private readonly SelectionShortcut selectionShortcut;
         private readonly HotkeyRegistration hotkeys;
-        private readonly Timer timer = new Timer { Interval = 180 };
+        private readonly MotionEngine motion;
+        private readonly Timer previewTimer = new Timer { Interval = 150 };
+        private readonly Timer dragRenderTimer = new Timer { Interval = 36 };
 
-        // Left warm-paper editing folio
-        private readonly EditorialPanel editorPane = new EditorialPanel
-        {
-            BackColor = Theme.Paper,
-            BorderRight = true,
-            RuleColor = Theme.MountSeam
-        };
-        private readonly BrandSeal brandSeal = new BrandSeal();
-        private readonly Label titleLabel = new Label();
-        private readonly DividerLine mastheadRule = new DividerLine { LineColor = Theme.Divider };
-        private readonly Panel editorViewport = new Panel();
-        private readonly Label assetsHeading = new Label();
-        private readonly RoundedButton manageButton = new RoundedButton("管理素材和字体", ButtonVariant.Tonal);
-        private readonly Label templateLabel = new Label();
-        private readonly ModernComboBox templates = new ModernComboBox("图片素材");
-        private readonly Label fontLabel = new Label();
-        private readonly ModernComboBox fonts = new ModernComboBox("字体");
-        private readonly DividerLine divider = new DividerLine { LineColor = Theme.Divider };
-        private readonly Label textHeading = new Label();
-        private readonly RoundedButton textStyleButton = new RoundedButton("颜色与描边", ButtonVariant.Tonal);
-        private readonly RoundedTextBox input = new RoundedTextBox();
-        private readonly Label keysHint = new Label();
-        private readonly RoundedButton generate = new RoundedButton("生成并复制", ButtonVariant.Primary);
-
-        // Right continuous deep olive-ink mounting surface
-        private readonly EditorialPanel previewPane = new EditorialPanel { BackColor = Theme.MountBg };
-        private readonly Label previewHeading = new Label();
-        private readonly PillBadge metricsBadge = new PillBadge();
-        private readonly DividerLine mountRule = new DividerLine { LineColor = Theme.MountRule };
-        private readonly ImageCanvas preview = new ImageCanvas { AccessibleName = "表情包预览", DarkMount = true };
-        private readonly ContextMenuStrip previewMenu;
-        private readonly ToolStripMenuItem previewCopyItem;
-
-        // Grounded bottom paper footer bar
-        private readonly EditorialPanel footerBar = new EditorialPanel
+        // Step ①: Top horizontal manga asset band ("① 挑表情")
+        private readonly MangaSheetPanel shelfBand;
+        private readonly EditorialPanel mastheadCell = new EditorialPanel
         {
             BackColor = Theme.PaperFooter,
-            BorderTop = true,
+            BorderRight = true,
+            RuleColor = Theme.Ink
+        };
+        private readonly BrandSeal brandSeal = new BrandSeal();
+        private readonly Label brandTitle = new Label();
+        private readonly Label shelfStepTag = new Label();
+        private readonly Label shelfStepHint = new Label();
+        private readonly AssetStripControl assetStrip;
+        private readonly EditorialPanel shelfActionsCell = new EditorialPanel
+        {
+            BackColor = Theme.PaperFooter,
+            BorderLeft = true,
             RuleColor = Theme.Divider
         };
-        private readonly StatusStripBar status = new StatusStripBar();
-        private readonly PillBadge shortcutBadge = new PillBadge();
-        private readonly RoundedButton shortcutSettings = new RoundedButton("设置快捷键", ButtonVariant.Tonal);
+        private readonly MangaButton importTemplateButton;
+        private readonly MangaButton manageLibraryButton;
 
+        // Step ② (Left Hero Panel): Largest editing canvas with independent hand-drawn tool ring
+        private readonly MangaSheetPanel canvasPanel;
+        private readonly Label canvasStepLabel = new Label();
+        private readonly Label canvasAssetName = new Label();
+        private readonly InkChoiceGroup toolChoiceGroup;
+        private readonly MangaButton resetOffsetButton;
+        private readonly ImageCanvas preview = new ImageCanvas { AccessibleName = "表情包预览", DarkMount = true };
+        private readonly StatusStripBar status = new StatusStripBar();
+        private readonly Label canvasReadout = new Label();
+        private readonly ContextMenuStrip previewMenu;
+        private readonly ToolStripMenuItem previewCopyItem;
+        private readonly ToolStripMenuItem previewSaveItem;
+
+        // Step ② & ③ (Right Editorial Sheet): Text input, font hand-drawn ring, style, breathe strip, paper-press Copy
+        private readonly MangaSheetPanel editorialSheet;
+        private readonly Panel editorialScroll = new Panel();
+        private readonly Label textStepTitle = new Label();
+        private readonly Label textHintLabel = new Label();
+        private readonly MangaButton clearTextButton;
+        private readonly RoundedTextBox input = new RoundedTextBox();
+
+        private readonly Label styleSectionTitle = new Label();
+        private readonly MangaButton styleDialogButton;
+        private readonly Label fontRowLabel = new Label();
+        private readonly InkChoiceGroup fontChoiceGroup;
+        private readonly ModernComboBox moreFonts = new ModernComboBox("全部字体");
+        private readonly Label colorRowLabel = new Label();
+        private readonly MangaSwatchStrip colorSwatches;
+        private readonly Label strokeRowLabel = new Label();
+        private readonly MangaSegStrip strokeStrip;
+
+        private readonly SheetBreatheStrip sheetBreatheStrip;
+
+        private readonly Panel copySection = new Panel();
+        private readonly Label copyStepTitle = new Label();
+        private readonly Label copyStepHint = new Label();
+        private readonly PaperCopyButton generateButton;
+        private readonly MangaButton savePngButton;
+        private readonly MangaButton shortcutButton;
+
+        // State & resource ownership
+        private readonly Dictionary<string, PointF> bubbleOffsets = new Dictionary<string, PointF>(StringComparer.OrdinalIgnoreCase);
+        private readonly List<Font> fontPreviewCache = new List<Font>();
+        private int editorialMidRuleY = -1;
+        private Template currentTemplate;
+        private Typeface currentFont;
+        private CanvasEditMode currentMode = CanvasEditMode.Text;
         private RenderedImage result;
         private Bitmap original;
         private Template originalTemplate;
         private Icon appIcon;
         private bool dirty = true;
+        private bool bubblePositionPending;
+        private bool suppressFontEvents;
         private ShortcutDialog shortcutDialog;
         private TextStyle textStyle;
 
@@ -70,27 +101,114 @@ namespace EmojiGenerator
             textStyle = TextStyle.Load(library.UserDirectory);
             hotkeys = new HotkeyRegistration(library.UserDirectory);
             selectionShortcut = new SelectionShortcut(this, SetShortcutStatus);
+            motion = new MotionEngine(this);
+            motion.RegisterFieldTarget(this);
 
             Text = "表情包生成器";
             StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Theme.Paper;
             appIcon = PaintHelper.CreateAppIcon();
             Icon = appIcon;
 
-            SetupLabel(titleLabel, "表情包生成器", Theme.Ink, Theme.Paper, ContentAlignment.MiddleLeft);
+            // Construct motion-aware manga controls
+            shelfBand = new MangaSheetPanel(motion);
+            assetStrip = new AssetStripControl(motion) { AccessibleName = "图片素材带" };
+            importTemplateButton = new MangaButton(motion, "导入图片", MangaButtonKind.DashedImport) { AccessibleName = "导入本地图片素材" };
+            manageLibraryButton = new MangaButton(motion, "管理", MangaButtonKind.Outline) { AccessibleName = "管理素材和字体" };
 
-            editorViewport.BackColor = Theme.Paper;
-            editorViewport.Margin = Padding.Empty;
-            editorViewport.Padding = Padding.Empty;
+            canvasPanel = new MangaSheetPanel(motion);
+            toolChoiceGroup = new InkChoiceGroup(motion) { AccessibleName = "画布工具切换", ItemGapDip = 14 };
+            resetOffsetButton = new MangaButton(motion, "复位位置", MangaButtonKind.Outline) { AccessibleName = "复位气泡文字位置", Enabled = false };
 
-            SetupLabel(assetsHeading, "素材与字体", Theme.Ink, Theme.Paper, ContentAlignment.MiddleLeft);
-            manageButton.AccessibleName = "管理素材和字体";
-            manageButton.Click += ManageLibrary;
+            editorialSheet = new MangaSheetPanel(motion);
+            clearTextButton = new MangaButton(motion, "清空", MangaButtonKind.Link) { AccessibleName = "清空文字" };
+            styleDialogButton = new MangaButton(motion, "颜色与描边…", MangaButtonKind.Link) { AccessibleName = "打开颜色与描边设置" };
+            fontChoiceGroup = new InkChoiceGroup(motion) { AccessibleName = "字体选择", ItemGapDip = 12 };
+            colorSwatches = new MangaSwatchStrip(motion) { AccessibleName = "快速字色" };
+            strokeStrip = new MangaSegStrip(motion, new[] { "关", "白边", "墨边" }) { AccessibleName = "快速描边" };
+            sheetBreatheStrip = new SheetBreatheStrip(motion);
 
-            SetupLabel(templateLabel, "图片素材", Theme.InkSecondary, Theme.Paper, ContentAlignment.MiddleLeft);
-            SetupLabel(fontLabel, "字体", Theme.InkSecondary, Theme.Paper, ContentAlignment.MiddleLeft);
-            SetupLabel(textHeading, "气泡文字", Theme.Ink, Theme.Paper, ContentAlignment.MiddleLeft);
-            textStyleButton.AccessibleName = "文字颜色与描边";
-            textStyleButton.Click += OpenTextStyle;
+            generateButton = new PaperCopyButton(motion, "复制表情") { AccessibleName = "生成并复制" };
+            savePngButton = new MangaButton(motion, "另存 PNG", MangaButtonKind.Link) { AccessibleName = "另存为 PNG 图片" };
+            shortcutButton = new MangaButton(motion, "快捷键", MangaButtonKind.Link) { AccessibleName = "设置全局快捷键" };
+
+            // Register standard panels/controls for seamless unbroken liquid wave propagation
+            AttachLiquidOverlay(
+                mastheadCell, shelfActionsCell, editorialScroll, copySection, status,
+                brandSeal, brandTitle, shelfStepTag, shelfStepHint,
+                canvasStepLabel, canvasAssetName, canvasReadout,
+                textStepTitle, textHintLabel, styleSectionTitle, fontRowLabel, colorRowLabel, strokeRowLabel,
+                copyStepTitle, copyStepHint);
+            editorialScroll.Paint += OnEditorialScrollPaint;
+            preview.AttachMotion(motion);
+
+            // Configure top shelf band ("① 挑表情")
+            SetupLabel(brandTitle, "表情工坊", Theme.Ink, Theme.PaperFooter, ContentAlignment.MiddleLeft);
+            SetupLabel(shelfStepTag, "① 挑表情", Theme.Ink, Theme.PaperFooter, ContentAlignment.MiddleLeft);
+            SetupLabel(shelfStepHint, "按住拖动可换序", Theme.Muted, Theme.PaperFooter, ContentAlignment.MiddleLeft);
+            mastheadCell.Controls.AddRange(new Control[] { brandSeal, brandTitle, shelfStepTag, shelfStepHint });
+
+            importTemplateButton.Click += ImportTemplateQuick;
+            manageLibraryButton.Click += ManageLibrary;
+            shelfActionsCell.Controls.AddRange(new Control[] { importTemplateButton, manageLibraryButton });
+
+            shelfBand.Controls.AddRange(new Control[] { mastheadCell, assetStrip, shelfActionsCell });
+
+            // Configure hero editing canvas ("② 画布")
+            SetupLabel(canvasStepLabel, "② 画布", Theme.Muted, Theme.Surface, ContentAlignment.MiddleLeft);
+            SetupLabel(canvasAssetName, "", Theme.Ink, Theme.Surface, ContentAlignment.MiddleLeft);
+            SetupLabel(canvasReadout, "气泡居中", Theme.Muted, Theme.Surface, ContentAlignment.MiddleRight);
+
+            toolChoiceGroup.SetItems(new[]
+            {
+                new InkChoiceItem { Key = "move", Label = "移动", ShortcutTag = "V", Glyph = InkChoiceGlyph.Move, TiltDeg = -3.9f, VariantSeed = 0 },
+                new InkChoiceItem { Key = "text", Label = "加字", ShortcutTag = "T", Glyph = InkChoiceGlyph.Text, TiltDeg = -2.4f, VariantSeed = 1 }
+            }, "text", false);
+            toolChoiceGroup.SelectedIndexChanged += OnToolChoiceChanged;
+            resetOffsetButton.Click += delegate { ResetCurrentBubbleOffset(); };
+
+            preview.EditMode = CanvasEditMode.Text;
+            preview.BubbleTextClicked += OnCanvasBubbleTextClicked;
+            preview.BubbleMoved += OnCanvasBubbleMoved;
+            preview.BubbleMoveCommitted += OnCanvasBubbleMoveCommitted;
+            preview.BubbleResetRequested += delegate { ResetCurrentBubbleOffset(); };
+
+            previewMenu = EditorialMenuRenderer.CreateContextMenu();
+            previewCopyItem = new ToolStripMenuItem("复制图片", null, delegate { GenerateAndCopy(); })
+            {
+                ShortcutKeyDisplayString = "Ctrl+Enter"
+            };
+            previewSaveItem = new ToolStripMenuItem("另存为 PNG…", null, delegate { SaveAsPng(); });
+            previewMenu.Items.Add(previewCopyItem);
+            previewMenu.Items.Add(previewSaveItem);
+            previewMenu.Opening += delegate
+            {
+                RefreshPendingPreview();
+                bool ready = result != null;
+                previewCopyItem.Enabled = ready;
+                previewSaveItem.Enabled = ready;
+            };
+            preview.ContextMenuStrip = previewMenu;
+
+            canvasPanel.Controls.AddRange(new Control[]
+            {
+                canvasStepLabel, canvasAssetName, toolChoiceGroup, resetOffsetButton,
+                preview, status, canvasReadout
+            });
+
+            // Configure right editorial sheet ("② 气泡台词" + "字形与墨色" + "③ 复制表情")
+            editorialScroll.BackColor = Theme.Surface;
+            editorialScroll.Margin = Padding.Empty;
+            editorialScroll.Padding = Padding.Empty;
+
+            SetupLabel(textStepTitle, "② 气泡台词", Theme.Ink, Theme.Surface, ContentAlignment.MiddleLeft);
+            SetupLabel(textHintLabel, "Enter 换行", Theme.Muted, Theme.Surface, ContentAlignment.MiddleRight);
+            clearTextButton.Click += delegate
+            {
+                input.Text = "";
+                input.FocusInput();
+                SchedulePreview(this, EventArgs.Empty);
+            };
 
             input.AccessibleName = "气泡文字";
             input.Multiline = true;
@@ -98,76 +216,63 @@ namespace EmojiGenerator
             input.ScrollBars = ScrollBars.Vertical;
             input.PlaceholderText = "输入要放进气泡的文字…";
 
-            SetupLabel(keysHint, "Enter 换行 · Ctrl+Enter 生成", Theme.Muted, Theme.Paper, ContentAlignment.MiddleLeft);
-            generate.AccessibleName = "生成并复制";
+            SetupLabel(styleSectionTitle, "字形与墨色", Theme.Ink, Theme.Surface, ContentAlignment.MiddleLeft);
+            styleDialogButton.Click += OpenTextStyle;
+            SetupLabel(fontRowLabel, "字体", Theme.Ink, Theme.Surface, ContentAlignment.MiddleLeft);
+            SetupLabel(colorRowLabel, "字色", Theme.Ink, Theme.Surface, ContentAlignment.MiddleLeft);
+            SetupLabel(strokeRowLabel, "描边", Theme.Ink, Theme.Surface, ContentAlignment.MiddleLeft);
 
-            SetupLabel(previewHeading, "预览", Theme.MountInk, Theme.MountBg, ContentAlignment.MiddleLeft);
-            metricsBadge.FillColor = Theme.MountBadgeBg;
-            metricsBadge.BorderColor = Theme.MountBadgeBorder;
-            metricsBadge.ForeColor = Theme.MountBadgeText;
-            metricsBadge.Visible = false;
+            fontChoiceGroup.SelectedIndexChanged += OnFontChoiceChanged;
+            moreFonts.SelectedIndexChanged += OnMoreFontsChanged;
+            colorSwatches.SwatchPicked += OnQuickColorPicked;
+            strokeStrip.SelectedIndexChanged += OnQuickStrokeChanged;
 
-            previewMenu = EditorialMenuRenderer.CreateContextMenu();
-            previewCopyItem = new ToolStripMenuItem("复制图片", null, delegate { GenerateAndCopy(); })
+            editorialScroll.Controls.AddRange(new Control[]
             {
-                ShortcutKeyDisplayString = "Ctrl+Enter"
-            };
-            previewMenu.Items.Add(previewCopyItem);
-            previewMenu.Opening += delegate
-            {
-                if (dirty) RefreshPreview();
-                previewCopyItem.Enabled = result != null;
-            };
-            preview.ContextMenuStrip = previewMenu;
-
-            shortcutBadge.Borderless = true;
-            shortcutBadge.ForeColor = Theme.InkSecondary;
-            shortcutBadge.DotColor = Theme.SuccessDot;
-            shortcutBadge.Cursor = Cursors.Hand;
-            shortcutBadge.Click += OpenShortcutSettings;
-            shortcutSettings.AccessibleName = "设置快捷键";
-            shortcutSettings.Click += OpenShortcutSettings;
-
-            editorViewport.Controls.AddRange(new Control[]
-            {
-                assetsHeading, manageButton,
-                templateLabel, templates,
-                fontLabel, fonts,
-                divider,
-                textHeading, textStyleButton, input, keysHint, generate
+                textStepTitle, textHintLabel, clearTextButton, input,
+                styleSectionTitle, styleDialogButton,
+                fontRowLabel, fontChoiceGroup, moreFonts,
+                colorRowLabel, colorSwatches,
+                strokeRowLabel, strokeStrip
             });
 
-            editorPane.Controls.AddRange(new Control[]
+            copySection.BackColor = Theme.Surface;
+            copySection.Margin = Padding.Empty;
+            copySection.Padding = Padding.Empty;
+            SetupLabel(copyStepTitle, "③ 复制表情", Theme.Ink, Theme.Surface, ContentAlignment.MiddleLeft);
+            SetupLabel(copyStepHint, "悬停轻抬 · 按下沉纸", Theme.Muted, Theme.Surface, ContentAlignment.MiddleRight);
+            generateButton.Click += delegate { GenerateAndCopy(); };
+            savePngButton.Click += delegate { SaveAsPng(); };
+            shortcutButton.Click += OpenShortcutSettings;
+
+            copySection.Controls.AddRange(new Control[]
             {
-                brandSeal, titleLabel, mastheadRule, editorViewport
+                copyStepTitle, copyStepHint, generateButton, savePngButton, shortcutButton
             });
 
-            previewPane.Controls.AddRange(new Control[]
+            editorialSheet.Controls.AddRange(new Control[]
             {
-                previewHeading, metricsBadge, mountRule, preview
-            });
-
-            footerBar.Controls.AddRange(new Control[]
-            {
-                status, shortcutBadge, shortcutSettings
+                editorialScroll, sheetBreatheStrip, copySection
             });
 
             Controls.AddRange(new Control[]
             {
-                editorPane, previewPane, footerBar
+                shelfBand, canvasPanel, editorialSheet
             });
 
-            ApplyScale();
-            ConfigureLogicalBounds(1060, 670, 620, 320);
-            PerformSafeLayout();
-
-            LoadPickers(null, null);
-            templates.SelectedIndexChanged += SchedulePreview;
-            fonts.SelectedIndexChanged += SchedulePreview;
+            // Wire core events
+            assetStrip.SelectedTemplateChanged += OnAssetSelected;
+            assetStrip.MoveRequested += OnAssetMoveRequested;
             input.InputTextChanged += SchedulePreview;
-            input.InputKeyDown += SelectAllText;
-            generate.Click += delegate { GenerateAndCopy(); };
-            timer.Tick += delegate { RefreshPreview(); };
+            input.InputKeyDown += OnInputKeyDown;
+            previewTimer.Tick += delegate { RefreshPreview(); };
+            dragRenderTimer.Tick += delegate { RefreshPendingPreview(); };
+
+            ApplyScale();
+            ConfigureLogicalBounds(1180, 740, 720, 460);
+            ReloadLibraryViews(null, null);
+            SyncStyleControls();
+            PerformSafeLayout();
 
             RefreshPreview();
             if (library.StartupIssues.Count > 0)
@@ -175,6 +280,35 @@ namespace EmojiGenerator
                 SetStatus(String.Join(" ", library.StartupIssues), StatusTone.Error);
             }
             Shown += delegate { input.FocusInput(); };
+        }
+
+        private void AttachLiquidOverlay(params Control[] controls)
+        {
+            for (int i = 0; i < controls.Length; i++)
+            {
+                Control ctrl = controls[i];
+                if (ctrl == null) continue;
+                motion.RegisterOverlayTarget(ctrl);
+                ctrl.Paint += OnPassiveOverlayPaint;
+            }
+        }
+
+        private void OnPassiveOverlayPaint(object sender, PaintEventArgs e)
+        {
+            var ctrl = sender as Control;
+            if (ctrl != null && motion != null)
+                motion.PaintLiquidOverlay(e.Graphics, ctrl);
+        }
+
+        private void OnEditorialScrollPaint(object sender, PaintEventArgs e)
+        {
+            if (editorialMidRuleY > 0)
+            {
+                int scrollY = editorialScroll.AutoScroll ? editorialScroll.AutoScrollPosition.Y : 0;
+                int y = editorialMidRuleY + scrollY;
+                using (var pen = new Pen(Theme.Divider, 1f))
+                    e.Graphics.DrawLine(pen, 0, y, editorialScroll.Width, y);
+            }
         }
 
         private static void SetupLabel(Label label, string text, Color color, Color backColor, ContentAlignment align)
@@ -190,37 +324,78 @@ namespace EmojiGenerator
 
         protected override void ApplyScale()
         {
-            titleLabel.Font = Ui.Fonts.Title;
-            shortcutBadge.Font = Ui.Fonts.Caption;
-            shortcutBadge.ScaleFactor = Ui.Factor;
-            shortcutSettings.Font = Ui.Fonts.Caption;
-            shortcutSettings.ScaleFactor = Ui.Factor;
+            motion.ScaleFactor = Ui.Factor;
+            shelfBand.ScaleFactor = Ui.Factor;
+            canvasPanel.ScaleFactor = Ui.Factor;
+            editorialSheet.ScaleFactor = Ui.Factor;
 
-            assetsHeading.Font = Ui.Fonts.Section;
-            manageButton.Font = Ui.Fonts.Caption;
-            manageButton.ScaleFactor = Ui.Factor;
-            templateLabel.Font = Ui.Fonts.Label;
-            templates.ApplyMetrics(Ui, 36);
-            fontLabel.Font = Ui.Fonts.Label;
-            fonts.ApplyMetrics(Ui, 36);
-            textHeading.Font = Ui.Fonts.Section;
-            textStyleButton.Font = Ui.Fonts.Caption;
-            textStyleButton.ScaleFactor = Ui.Factor;
-            input.Font = Ui.Fonts.Editor;
-            input.ScaleFactor = Ui.Factor;
-            keysHint.Font = Ui.Fonts.Caption;
-            generate.Font = Ui.Fonts.ButtonPrimary;
-            generate.ScaleFactor = Ui.Factor;
+            brandTitle.Font = Ui.Fonts.Title;
+            shelfStepTag.Font = Ui.Fonts.CaptionBold;
+            shelfStepHint.Font = Ui.Fonts.Caption;
 
-            previewHeading.Font = Ui.Fonts.Section;
-            metricsBadge.Font = Ui.Fonts.Caption;
-            metricsBadge.ScaleFactor = Ui.Factor;
-            preview.Font = Ui.Fonts.Body;
+            assetStrip.IndexFont = Ui.Fonts.MonoSmall;
+            assetStrip.TagFont = Ui.Fonts.CaptionBold;
+            assetStrip.ScaleFactor = Ui.Factor;
+            assetStrip.Font = Ui.Fonts.BodyBold;
+
+            importTemplateButton.Font = Ui.Fonts.CaptionBold;
+            importTemplateButton.ScaleFactor = Ui.Factor;
+            manageLibraryButton.Font = Ui.Fonts.CaptionBold;
+            manageLibraryButton.ScaleFactor = Ui.Factor;
+
+            canvasStepLabel.Font = Ui.Fonts.CaptionBold;
+            canvasAssetName.Font = Ui.Fonts.Title;
+            toolChoiceGroup.ShortcutFont = Ui.Fonts.MonoSmall;
+            toolChoiceGroup.ScaleFactor = Ui.Factor;
+            toolChoiceGroup.Font = Ui.Fonts.BodyBold;
+            resetOffsetButton.Font = Ui.Fonts.CaptionBold;
+            resetOffsetButton.ScaleFactor = Ui.Factor;
+
+            preview.MoveHintFont = Ui.Fonts.CaptionBold;
             preview.ScaleFactor = Ui.Factor;
+            preview.Font = Ui.Fonts.Body;
             previewMenu.Font = Ui.Fonts.Body;
 
             status.Font = Ui.Fonts.Caption;
             status.ScaleFactor = Ui.Factor;
+            canvasReadout.Font = Ui.Fonts.MonoSmall;
+
+            textStepTitle.Font = Ui.Fonts.Section;
+            textHintLabel.Font = Ui.Fonts.Caption;
+            clearTextButton.Font = Ui.Fonts.Caption;
+            clearTextButton.ScaleFactor = Ui.Factor;
+            input.Font = Ui.Fonts.Editor;
+            input.ScaleFactor = Ui.Factor;
+
+            styleSectionTitle.Font = Ui.Fonts.Section;
+            styleDialogButton.Font = Ui.Fonts.Caption;
+            styleDialogButton.ScaleFactor = Ui.Factor;
+            fontRowLabel.Font = Ui.Fonts.Label;
+            fontChoiceGroup.ShortcutFont = Ui.Fonts.MonoSmall;
+            fontChoiceGroup.ScaleFactor = Ui.Factor;
+            fontChoiceGroup.Font = Ui.Fonts.BodyBold;
+            moreFonts.ApplyMetrics(Ui, 30);
+
+            colorRowLabel.Font = Ui.Fonts.Label;
+            colorSwatches.ScaleFactor = Ui.Factor;
+            strokeRowLabel.Font = Ui.Fonts.Label;
+            strokeStrip.Font = Ui.Fonts.CaptionBold;
+            strokeStrip.ScaleFactor = Ui.Factor;
+
+            copyStepTitle.Font = Ui.Fonts.Section;
+            copyStepHint.Font = Ui.Fonts.Caption;
+            generateButton.KeycapFont = Ui.Fonts.MonoSmall;
+            generateButton.ScaleFactor = Ui.Factor;
+            generateButton.Font = Ui.Fonts.ButtonPrimary;
+            savePngButton.Font = Ui.Fonts.Caption;
+            savePngButton.ScaleFactor = Ui.Factor;
+            shortcutButton.Font = Ui.Fonts.Caption;
+            shortcutButton.ScaleFactor = Ui.Factor;
+
+            if (library != null && library.Fonts.Count > 0)
+            {
+                RebuildFontChoiceItems(currentFont, false);
+            }
         }
 
         protected override void LayoutContent()
@@ -229,401 +404,627 @@ namespace EmojiGenerator
             int clientH = ClientSize.Height;
             if (clientW <= 0 || clientH <= 0) return;
 
-            bool compactH = clientH < Ui.Px(540);
-            bool tightH = clientH < Ui.Px(430);
+            bool compact = clientW <= Ui.Px(980) || clientH <= Ui.Px(640);
+            bool tight = clientH <= Ui.Px(540);
 
-            // Grounded slim paper footer bar (always visible, never overlapped)
-            int footerH = Math.Max(Ui.LineHeight(Ui.Fonts.Caption, tightH ? 8 : 12), Ui.Px(tightH ? 28 : 34));
-            int workspaceH = Math.Max(1, clientH - footerH);
-            footerBar.Bounds = new Rectangle(0, workspaceH, clientW, footerH);
-            LayoutFooter(tightH);
+            int deskPadX = Ui.Px(compact ? 14 : 24);
+            int deskPadTop = Ui.Px(compact ? 12 : 20);
+            int deskPadBottom = Ui.Px(compact ? 14 : 22);
+            int bandGap = Ui.Px(compact ? 12 : 18);
+            int colGap = Ui.Px(compact ? 14 : 20);
+            int toneShadow = Ui.Px(compact ? 5 : 6);
 
-            // Asymmetric split: warm bone-white editing folio (left) + larger deep olive-ink mount (right)
-            int editorPadX = Ui.Px(tightH ? 16 : 24);
-            int managePrefW = manageButton.MeasurePreferredWidth(Ui, 11, 96);
-            int sectionTitleW = Ui.Measure(assetsHeading.Text, Ui.Fonts.Section).Width;
-            int minEditorInnerW = Math.Max(Ui.Px(244), sectionTitleW + managePrefW + Ui.Px(12));
-            int minEditorW = minEditorInnerW + editorPadX * 2 + 1;
-            int maxEditorW = Ui.Px(408);
-            int desiredEditorW = (int)Math.Round(clientW * (tightH ? 0.41f : 0.355f));
-            int editorW = Math.Max(minEditorW, Math.Min(maxEditorW, desiredEditorW));
-            int minPreviewW = Ui.Px(260);
-            if (clientW - editorW < minPreviewW)
+            int contentW = Math.Max(Ui.Px(360), clientW - deskPadX * 2 - toneShadow);
+
+            // ── 1. Top Horizontal Shelf Band ("① 挑表情") ──
+            int shelfH = Ui.Px(tight ? 72 : (compact ? 80 : 98));
+            shelfBand.Bounds = new Rectangle(deskPadX, deskPadTop, contentW, shelfH);
+            LayoutShelfBand(compact, tight);
+
+            // ── 2. Asymmetric Manga Spread Below (Left Hero Canvas + Right Editorial Sheet) ──
+            int spreadTop = shelfBand.Bottom + bandGap;
+            int spreadH = Math.Max(Ui.Px(260), clientH - spreadTop - deskPadBottom - toneShadow);
+
+            int minRightW = Ui.Px(compact ? 292 : 326);
+            int maxRightW = Ui.Px(compact ? 336 : 382);
+            int desiredRightW = (int)Math.Round(contentW * (compact ? 0.37f : 0.335f));
+            int rightW = Math.Max(minRightW, Math.Min(maxRightW, desiredRightW));
+            int minCanvasW = Ui.Px(260);
+            if (contentW - colGap - rightW < minCanvasW)
             {
-                editorW = Math.Max(Ui.Px(232), clientW - minPreviewW);
+                rightW = Math.Max(Ui.Px(240), contentW - colGap - minCanvasW);
             }
+            int canvasW = Math.Max(Ui.Px(200), contentW - colGap - rightW);
 
-            editorPane.Bounds = new Rectangle(0, 0, editorW, workspaceH);
-            previewPane.Bounds = new Rectangle(editorW, 0, Math.Max(Ui.Px(160), clientW - editorW), workspaceH);
+            canvasPanel.Bounds = new Rectangle(deskPadX, spreadTop, canvasW, spreadH);
+            editorialSheet.Bounds = new Rectangle(canvasPanel.Right + colGap, spreadTop, rightW, spreadH);
 
-            // Shared editorial header baseline across both paper folio and dark mount
-            int headerPadTop = Ui.Px(tightH ? 10 : (compactH ? 14 : 18));
-            int titleH = Ui.LineHeight(Ui.Fonts.Title, tightH ? 2 : 4);
-            int headerGapBelow = Ui.Px(tightH ? 8 : (compactH ? 10 : 14));
-            int ruleY = headerPadTop + titleH + headerGapBelow;
+            LayoutCanvasPanel(compact, tight);
+            LayoutEditorialSheet(compact, tight);
 
-            LayoutEditorFolio(compactH, tightH, editorPadX, headerPadTop, titleH, ruleY, managePrefW);
-            LayoutPreviewMount(compactH, tightH, headerPadTop, titleH, ruleY);
+            // Repaint desk so halftone edge shadows under canvasPanel & editorialSheet stay aligned
+            Invalidate();
         }
 
-        private void LayoutFooter(bool tightH)
+        private void LayoutShelfBand(bool compact, bool tight)
         {
-            int padX = Ui.Px(tightH ? 16 : 24);
-            int availW = Math.Max(60, footerBar.Width - padX * 2);
-            int innerH = Math.Max(1, footerBar.Height - 1);
+            int bw = Math.Max(2, Ui.Px(2));
+            int innerH = Math.Max(20, shelfBand.Height - bw * 2);
+            int innerW = Math.Max(40, shelfBand.Width - bw * 2);
 
-            Size badgeSize = shortcutBadge.MeasurePreferredSize(Ui);
-            int buttonW = shortcutSettings.MeasurePreferredWidth(Ui, 10, 80);
-            int buttonH = Math.Min(innerH, Math.Max(Ui.LineHeight(Ui.Fonts.Caption, 6), Ui.Px(25)));
-            shortcutSettings.Bounds = new Rectangle(footerBar.Width - padX - buttonW,
-                1 + (innerH - buttonH) / 2, buttonW, buttonH);
-            int maxBadgeW = Math.Max(Ui.Px(100), (availW - buttonW) / 2);
-            int badgeW = Math.Min(badgeSize.Width, maxBadgeW);
-            int badgeH = Math.Min(innerH, badgeSize.Height);
-
-            shortcutBadge.Bounds = new Rectangle(
-                shortcutSettings.Left - Ui.Px(6) - badgeW,
-                1 + (innerH - badgeH) / 2,
-                badgeW,
-                badgeH);
-
-            int statusW = Math.Max(60, shortcutBadge.Left - padX - Ui.Px(12));
-            status.Bounds = new Rectangle(padX, 1, statusW, innerH);
-        }
-
-        private void LayoutEditorFolio(bool compactH, bool tightH, int padX, int headerTop, int titleH, int ruleY, int managePrefW)
-        {
-            int innerW = Math.Max(1, editorPane.Width - padX * 2 - 1);
-            int sealSize = Ui.Px(tightH ? 17 : 20);
-            int sealGap = Ui.Px(tightH ? 8 : 10);
-
-            brandSeal.Bounds = new Rectangle(padX, headerTop + (titleH - sealSize) / 2, sealSize, sealSize);
-            titleLabel.Bounds = new Rectangle(
-                brandSeal.Right + sealGap,
-                headerTop,
-                Math.Max(40, innerW - sealSize - sealGap),
-                titleH);
-            mastheadRule.Bounds = new Rectangle(padX, ruleY, innerW, 1);
-
-            int bodyTop = ruleY + 1 + Ui.Px(tightH ? 8 : (compactH ? 12 : 16));
-            int padBottom = Ui.Px(tightH ? 10 : (compactH ? 14 : 20));
-            int viewH = Math.Max(0, editorPane.Height - bodyTop - padBottom);
-            if (innerW <= 0 || viewH <= 0) return;
-
-            editorViewport.Bounds = new Rectangle(padX, bodyTop, innerW, viewH);
-            int viewW = innerW;
-
-            int manageH = Math.Max(Ui.LineHeight(Ui.Fonts.Caption, tightH ? 8 : 10), Ui.Px(tightH ? 28 : 30));
-            int sectionH = Math.Max(Ui.LineHeight(Ui.Fonts.Section, 2), manageH);
-            int fieldLabelH = Ui.LineHeight(Ui.Fonts.Label, 2);
-            int pickerH = Math.Max(templates.Height, fonts.Height);
-            int styleButtonH = Math.Max(Ui.LineHeight(Ui.Fonts.Caption, 8), Ui.Px(tightH ? 27 : 30));
-            int textHeadH = Math.Max(Ui.LineHeight(Ui.Fonts.Section, 2), styleButtonH);
-            int hintH = Ui.LineHeight(Ui.Fonts.Caption, 2);
-            int ctaH = Math.Max(Ui.LineHeight(Ui.Fonts.ButtonPrimary, tightH ? 12 : 16), Ui.Px(tightH ? 38 : (compactH ? 40 : 44)));
-            int minInputH = Math.Max(Ui.Px(58), Ui.LineHeight(Ui.Fonts.Editor, 34));
-            int dividerH = Math.Max(1, Ui.Px(1));
-
-            // Spacing for normal stacked editorial layout
-            int sAfterHead = Ui.Px(compactH ? 8 : 12);
-            int sLabelGap = Ui.Px(4);
-            int sBetweenPickers = Ui.Px(compactH ? 8 : 12);
-            int sDivGap = Ui.Px(compactH ? 10 : 15);
-            int sAfterTextHead = Ui.Px(compactH ? 6 : 9);
-            int sAfterInput = Ui.Px(compactH ? 6 : 8);
-            int sBeforeCta = Ui.Px(compactH ? 8 : 12);
-
-            int stackedFixedH = sectionH + sAfterHead
-                + fieldLabelH + sLabelGap + pickerH + sBetweenPickers
-                + fieldLabelH + sLabelGap + pickerH + sDivGap
-                + dividerH + sDivGap
-                + textHeadH + sAfterTextHead
-                + sAfterInput + hintH + sBeforeCta + ctaH;
-
-            bool useStacked = viewH >= stackedFixedH + minInputH;
-
-            // Compact side-by-side picker metrics for short heights
-            int pickerGap = Ui.Px(10);
-            bool canSideBySide = (viewW - pickerGap) / 2 >= Ui.Px(104);
-            bool useSideBySide = !useStacked && canSideBySide;
-
-            int cAfterHead = Ui.Px(6);
-            int cLabelGap = Ui.Px(3);
-            int cAfterPickers = Ui.Px(8);
-            int cAfterTextHead = Ui.Px(4);
-            int cAfterInput = Ui.Px(5);
-            int cBeforeCta = Ui.Px(6);
-
-            int requiredFixedH;
-            if (useStacked)
+            int mastW = Ui.Px(compact ? 124 : 154);
+            int apX = Ui.Px(compact ? 7 : 10);
+            int apY = Ui.Px(compact ? 6 : 9);
+            int gap = Ui.Px(6);
+            int importW = Ui.Px(compact ? 72 : 82);
+            int manageW = manageLibraryButton.MeasurePreferredWidth(Ui, 8, compact ? 52 : 58);
+            int actionsW = apX * 2 + importW + gap + manageW;
+            if (innerW < mastW + actionsW + Ui.Px(140))
             {
-                requiredFixedH = stackedFixedH;
+                mastW = Ui.Px(112);
             }
-            else if (useSideBySide)
+
+            mastheadCell.Bounds = new Rectangle(bw, bw, mastW, innerH);
+            shelfActionsCell.Bounds = new Rectangle(shelfBand.Width - bw - actionsW, bw, actionsW, innerH);
+            assetStrip.CompactMode = compact;
+            assetStrip.Bounds = new Rectangle(mastheadCell.Right, bw, Math.Max(40, shelfActionsCell.Left - mastheadCell.Right), innerH);
+
+            // Layout masthead contents
+            int mpX = Ui.Px(compact ? 9 : 13);
+            int mpY = Ui.Px(compact ? 7 : 10);
+            int sealSz = Ui.Px(compact ? 20 : 23);
+            int titleH = Ui.LineHeight(Ui.Fonts.Title, 2);
+            brandSeal.Bounds = new Rectangle(mpX, mpY + Math.Max(0, (titleH - sealSz) / 2), sealSz, sealSz);
+            brandTitle.Bounds = new Rectangle(brandSeal.Right + Ui.Px(6), mpY, Math.Max(20, mastheadCell.Width - brandSeal.Right - Ui.Px(8)), titleH);
+
+            int tagH = Ui.LineHeight(Ui.Fonts.CaptionBold, 0);
+            int hintH = Ui.LineHeight(Ui.Fonts.Caption, 0);
+            int botY = mastheadCell.Height - mpY - hintH;
+            shelfStepHint.Visible = !tight;
+            if (!tight)
             {
-                requiredFixedH = sectionH + cAfterHead
-                    + fieldLabelH + cLabelGap + pickerH + cAfterPickers
-                    + textHeadH + cAfterTextHead
-                    + cAfterInput + hintH + cBeforeCta + ctaH;
+                shelfStepHint.Bounds = new Rectangle(mpX, botY, mastheadCell.Width - mpX * 2, hintH);
+                shelfStepTag.Bounds = new Rectangle(mpX, Math.Max(brandTitle.Bottom + 2, botY - tagH - 1), mastheadCell.Width - mpX * 2, tagH);
             }
             else
             {
-                requiredFixedH = sectionH + cAfterHead
-                    + fieldLabelH + cLabelGap + pickerH + Ui.Px(6)
-                    + fieldLabelH + cLabelGap + pickerH + cAfterPickers
-                    + textHeadH + cAfterTextHead
-                    + cAfterInput + hintH + cBeforeCta + ctaH;
+                shelfStepTag.Bounds = new Rectangle(mpX, mastheadCell.Height - mpY - tagH, mastheadCell.Width - mpX * 2, tagH);
             }
 
-            bool needsScroll = viewH < requiredFixedH + minInputH;
-            int contentW = viewW;
-            if (needsScroll)
+            // Layout right shelf action buttons (Import dashed tile + compact Manage button)
+            int btnH = Math.Max(24, shelfActionsCell.Height - apY * 2);
+            importTemplateButton.Bounds = new Rectangle(apX, apY, importW, btnH);
+            manageLibraryButton.Bounds = new Rectangle(importTemplateButton.Right + gap, apY, manageW, btnH);
+        }
+
+        private void LayoutCanvasPanel(bool compact, bool tight)
+        {
+            int bw = Math.Max(2, Ui.Px(2));
+            int padX = Ui.Px(compact ? 12 : 16);
+            int topH = Ui.Px(tight ? 40 : (compact ? 44 : 52));
+            int footH = Ui.Px(compact ? 28 : 34);
+
+            canvasPanel.HeaderDividerY = bw + topH;
+            canvasPanel.FooterDividerY = canvasPanel.Height - bw - footH;
+
+            // Top bar: "② 画布 <name>" | [移动 V / 加字 T] | [复位位置]
+            int topY = bw;
+            int resetW = resetOffsetButton.MeasurePreferredWidth(Ui, 8, compact ? 64 : 74);
+            int resetH = Math.Min(topH - Ui.Px(8), Ui.Px(compact ? 28 : 30));
+            resetOffsetButton.Bounds = new Rectangle(
+                canvasPanel.Width - bw - padX - resetW,
+                topY + (topH - resetH) / 2,
+                resetW,
+                resetH);
+
+            var nameFont = compact ? Ui.Fonts.Section : Ui.Fonts.Title;
+            if (!ReferenceEquals(canvasAssetName.Font, nameFont)) canvasAssetName.Font = nameFont;
+
+            int stepW = Ui.Measure(canvasStepLabel.Text, Ui.Fonts.CaptionBold).Width + Ui.Px(6);
+            canvasStepLabel.Bounds = new Rectangle(bw + padX, topY, stepW, topH);
+            int nameLeft = canvasStepLabel.Right + Ui.Px(4);
+            int toolRight = resetOffsetButton.Left - Ui.Px(8);
+            int toolW = Math.Min(toolChoiceGroup.MeasurePreferredWidth(Ui), Math.Max(0, toolRight - nameLeft));
+            int toolH = Math.Max(28, topH - Ui.Px(4));
+            int minNameW = Ui.Px(compact ? 96 : 128);
+            int minToolX = nameLeft + minNameW + Ui.Px(6);
+            int centeredToolX = (canvasPanel.Width - toolW) / 2;
+            int toolX = Math.Max(nameLeft, Math.Min(Math.Max(centeredToolX, minToolX), toolRight - toolW));
+            toolChoiceGroup.Bounds = new Rectangle(toolX, topY + (topH - toolH) / 2, toolW, toolH);
+            int nameH = Math.Min(topH, Ui.LineHeight(nameFont, 2));
+            canvasAssetName.Bounds = new Rectangle(nameLeft, topY + (topH - nameH) / 2, Math.Max(0, toolX - nameLeft - Ui.Px(6)), nameH);
+
+            // Center largest preview canvas
+            int stageTop = canvasPanel.HeaderDividerY + 1;
+            int stageH = Math.Max(Ui.Px(80), canvasPanel.FooterDividerY - stageTop);
+            preview.Bounds = new Rectangle(bw, stageTop, Math.Max(20, canvasPanel.Width - bw * 2), stageH);
+
+            // Bottom status strip
+            int footTop = canvasPanel.FooterDividerY + 1;
+            int footInnerH = Math.Max(16, canvasPanel.Height - bw - footTop);
+            LayoutCanvasFooterStrip(bw, padX, footTop, footInnerH);
+        }
+
+        private void LayoutCanvasFooterStrip(int bw, int padX, int footTop, int footInnerH)
+        {
+            int readoutW = Math.Max(Ui.Px(96), Ui.Measure(canvasReadout.Text, Ui.Fonts.MonoSmall).Width + Ui.Px(14));
+            readoutW = Math.Min(readoutW, Math.Max(Ui.Px(84), (canvasPanel.Width - padX * 2) * 45 / 100));
+            canvasReadout.Bounds = new Rectangle(canvasPanel.Width - bw - padX - readoutW, footTop, readoutW, footInnerH);
+            status.Bounds = new Rectangle(bw + padX, footTop, Math.Max(40, canvasReadout.Left - (bw + padX) - Ui.Px(8)), footInnerH);
+        }
+
+        private void LayoutEditorialSheet(bool compact, bool tight)
+        {
+            int bw = Math.Max(2, Ui.Px(2));
+            int innerW = Math.Max(40, editorialSheet.Width - bw * 2);
+            int innerH = Math.Max(80, editorialSheet.Height - bw * 2);
+            int padX = Ui.Px(compact ? 12 : 16);
+
+            // 1. Pinned bottom Copy section ("③ 复制表情") — ALWAYS visible & reachable!
+            int copyHeadH = Ui.LineHeight(Ui.Fonts.Section, 2);
+            int copyPadTop = Ui.Px(tight ? 7 : (compact ? 9 : 12));
+            int copyPadBot = Ui.Px(tight ? 7 : (compact ? 9 : 12));
+            int paperStageH = Ui.Px(tight ? 58 : (compact ? 64 : 78));
+            int copyFootH = Math.Max(Ui.LineHeight(Ui.Fonts.Caption, 4), Ui.Px(22));
+            int copyGap = Ui.Px(compact ? 6 : 8);
+            int copyH = copyPadTop + copyHeadH + copyGap + paperStageH + copyGap + copyFootH + copyPadBot;
+
+            copySection.Bounds = new Rectangle(bw, bw + Math.Max(0, innerH - copyH), innerW, Math.Min(copyH, innerH));
+            LayoutCopySection(padX, copyPadTop, copyHeadH, copyGap, paperStageH, copyFootH);
+
+            // 2. Measure required upper content height to decide whether breathing spacer or local scroll appears
+            int availAboveCopy = Math.Max(40, copySection.Top - bw);
+            bool showMoreFonts = moreFonts.Visible;
+
+            int secPadY = Ui.Px(tight ? 7 : (compact ? 9 : 13));
+            int headH = Ui.LineHeight(Ui.Fonts.Section, 2);
+            int rowGap = Ui.Px(tight ? 5 : (compact ? 7 : 10));
+            int minInputH = Ui.Px(tight ? 48 : (compact ? 56 : 82));
+            int fontRowH = Ui.Px(compact ? 36 : 42);
+            int moreFontH = showMoreFonts ? (moreFonts.Height + rowGap) : 0;
+            int swatchRowH = Ui.Px(compact ? 28 : 30);
+            int strokeRowH = Ui.Px(compact ? 26 : 28);
+
+            int textSecH = secPadY + headH + rowGap + minInputH + secPadY;
+            int styleSecH = secPadY + headH + rowGap + fontRowH + moreFontH + rowGap + swatchRowH + rowGap + strokeRowH + secPadY;
+            int totalUpperNeeded = textSecH + 1 + styleSecH;
+
+            int breatheH = 0;
+            bool needScroll = availAboveCopy < totalUpperNeeded;
+            if (!needScroll)
             {
-                contentW = Math.Max(Ui.Px(160), viewW - SystemInformation.VerticalScrollBarWidth - Ui.Px(4));
-                if (useSideBySide && (contentW - pickerGap) / 2 < Ui.Px(104))
+                int spare = availAboveCopy - totalUpperNeeded;
+                if (spare >= Ui.Px(26) && !tight)
                 {
-                    useSideBySide = false;
-                    requiredFixedH = sectionH + cAfterHead
-                        + fieldLabelH + cLabelGap + pickerH + Ui.Px(6)
-                        + fieldLabelH + cLabelGap + pickerH + cAfterPickers
-                        + textHeadH + cAfterTextHead
-                        + cAfterInput + hintH + cBeforeCta + ctaH;
+                    // Share spare space calmly between text box growth & breathing monochrome strip
+                    int extraInput = Math.Min(Ui.Px(36), spare / 2);
+                    minInputH += extraInput;
+                    textSecH += extraInput;
+                    totalUpperNeeded += extraInput;
+                    breatheH = Math.Max(0, availAboveCopy - totalUpperNeeded);
+                }
+                else if (spare > 0)
+                {
+                    minInputH += spare;
+                    textSecH += spare;
+                    totalUpperNeeded += spare;
                 }
             }
 
-            int savedScroll = needsScroll && editorViewport.AutoScroll ? -editorViewport.AutoScrollPosition.Y : 0;
-            if (editorViewport.AutoScroll)
+            if (breatheH >= Ui.Px(14))
             {
-                editorViewport.AutoScrollPosition = Point.Empty;
+                sheetBreatheStrip.Visible = true;
+                sheetBreatheStrip.Bounds = new Rectangle(bw, copySection.Top - breatheH, innerW, breatheH);
+                editorialScroll.Bounds = new Rectangle(bw, bw, innerW, Math.Max(20, sheetBreatheStrip.Top - bw));
+                editorialSheet.SetInnerRuleYs();
             }
-            if (!needsScroll)
+            else
             {
-                editorViewport.AutoScrollMinSize = Size.Empty;
-                editorViewport.AutoScroll = false;
+                sheetBreatheStrip.Visible = false;
+                editorialScroll.Bounds = new Rectangle(bw, bw, innerW, availAboveCopy);
+                editorialSheet.SetInnerRuleYs(copySection.Top - 1);
             }
 
-            editorViewport.SuspendLayout();
-            int totalContentH;
+            // Layout scrollable upper area cleanly
+            int savedScroll = needScroll && editorialScroll.AutoScroll ? -editorialScroll.AutoScrollPosition.Y : 0;
+            if (editorialScroll.AutoScroll) editorialScroll.AutoScrollPosition = Point.Empty;
+            if (!needScroll)
+            {
+                editorialScroll.AutoScrollMinSize = Size.Empty;
+                editorialScroll.AutoScroll = false;
+            }
+
+            int scrollContentW = needScroll
+                ? Math.Max(Ui.Px(160), innerW - SystemInformation.VerticalScrollBarWidth - Ui.Px(2))
+                : innerW;
+            int w = Math.Max(40, scrollContentW - padX * 2);
+
+            editorialScroll.SuspendLayout();
             try
             {
-                int y = 0;
-                int x = 0;
-                int w = contentW;
+                int y = secPadY;
 
-                // Section 1 header: 素材与字体 + 管理素材和字体 button
-                int manageW = Math.Min(managePrefW, Math.Max(Ui.Px(88), w - Ui.Px(76)));
-                manageButton.Bounds = new Rectangle(x + w - manageW, y + (sectionH - manageH) / 2, manageW, manageH);
-                assetsHeading.Bounds = new Rectangle(x, y, Math.Max(40, manageButton.Left - x - Ui.Px(8)), sectionH);
-                y += sectionH + (useStacked ? sAfterHead : cAfterHead);
+                // Section A: "② 气泡台词" + "Enter 换行" + "清空"
+                int clearW = clearTextButton.MeasurePreferredWidth(Ui, 4, 34);
+                int hintW = Ui.Measure(textHintLabel.Text, Ui.Fonts.Caption).Width + Ui.Px(4);
+                clearTextButton.Bounds = new Rectangle(padX + w - clearW, y, clearW, headH);
+                textHintLabel.Bounds = new Rectangle(clearTextButton.Left - Ui.Px(8) - hintW, y, hintW, headH);
+                textStepTitle.Bounds = new Rectangle(padX, y, Math.Max(40, textHintLabel.Left - padX - Ui.Px(4)), headH);
+                y += headH + rowGap;
 
-                if (useSideBySide)
+                input.Bounds = new Rectangle(padX, y, w, minInputH);
+                y += minInputH + secPadY;
+
+                // Hairline separator between text input section and style section
+                editorialMidRuleY = y;
+                y += 1 + secPadY;
+
+                // Section B: "字形与墨色" + "颜色与描边…"
+                int dlgW = styleDialogButton.MeasurePreferredWidth(Ui, 4, 72);
+                styleDialogButton.Bounds = new Rectangle(padX + w - dlgW, y, dlgW, headH);
+                styleSectionTitle.Bounds = new Rectangle(padX, y, Math.Max(40, styleDialogButton.Left - padX - Ui.Px(6)), headH);
+                y += headH + rowGap;
+
+                // Font row with independent hand-drawn ink circle
+                int lblW = Ui.Px(40);
+                fontRowLabel.Bounds = new Rectangle(padX, y, lblW, fontRowH);
+                fontChoiceGroup.Bounds = new Rectangle(fontRowLabel.Right + Ui.Px(2), y, Math.Max(80, w - lblW - Ui.Px(2)), fontRowH);
+                y += fontRowH + rowGap;
+
+                if (showMoreFonts)
                 {
-                    int leftColW = (w - pickerGap) / 2;
-                    int rightColW = w - pickerGap - leftColW;
-                    int rightColX = x + leftColW + pickerGap;
-
-                    templateLabel.Bounds = new Rectangle(x, y, leftColW, fieldLabelH);
-                    fontLabel.Bounds = new Rectangle(rightColX, y, rightColW, fieldLabelH);
-                    y += fieldLabelH + cLabelGap;
-
-                    templates.Bounds = new Rectangle(x, y, leftColW, templates.Height);
-                    fonts.Bounds = new Rectangle(rightColX, y, rightColW, fonts.Height);
-                    y += pickerH + cAfterPickers;
-
-                    divider.Visible = false;
+                    moreFonts.Bounds = new Rectangle(padX + lblW + Ui.Px(2), y, Math.Max(80, w - lblW - Ui.Px(2)), moreFonts.Height);
+                    y += moreFonts.Height + rowGap;
                 }
-                else
+
+                // Color swatches row
+                int swW = Math.Min(w - lblW - Ui.Px(4), colorSwatches.PreferredWidth(Ui));
+                colorRowLabel.Bounds = new Rectangle(padX, y, lblW, swatchRowH);
+                colorSwatches.Bounds = new Rectangle(padX + w - swW, y, swW, swatchRowH);
+                y += swatchRowH + rowGap;
+
+                // Stroke toggle row
+                int segW = Math.Min(w - lblW - Ui.Px(4), strokeStrip.PreferredWidth(Ui));
+                strokeRowLabel.Bounds = new Rectangle(padX, y, lblW, strokeRowH);
+                strokeStrip.Bounds = new Rectangle(padX + w - segW, y, segW, strokeRowH);
+                y += strokeRowH + secPadY;
+
+                if (needScroll)
                 {
-                    int lblGap = useStacked ? sLabelGap : cLabelGap;
-                    int betweenGap = useStacked ? sBetweenPickers : Ui.Px(6);
-
-                    templateLabel.Bounds = new Rectangle(x, y, w, fieldLabelH);
-                    y += fieldLabelH + lblGap;
-
-                    templates.Bounds = new Rectangle(x, y, w, templates.Height);
-                    y += templates.Height + betweenGap;
-
-                    fontLabel.Bounds = new Rectangle(x, y, w, fieldLabelH);
-                    y += fieldLabelH + lblGap;
-
-                    fonts.Bounds = new Rectangle(x, y, w, fonts.Height);
-                    y += fonts.Height + (useStacked ? sDivGap : cAfterPickers);
-
-                    if (useStacked)
+                    editorialScroll.HorizontalScroll.Enabled = false;
+                    editorialScroll.HorizontalScroll.Visible = false;
+                    editorialScroll.AutoScroll = true;
+                    editorialScroll.AutoScrollMinSize = new Size(0, y + Ui.Px(4));
+                    if (savedScroll > 0)
                     {
-                        divider.Visible = true;
-                        divider.Bounds = new Rectangle(x, y, w, dividerH);
-                        y += dividerH + sDivGap;
-                    }
-                    else
-                    {
-                        divider.Visible = false;
+                        int maxS = Math.Max(0, y + Ui.Px(4) - editorialScroll.Height);
+                        editorialScroll.AutoScrollPosition = new Point(0, Math.Min(savedScroll, maxS));
                     }
                 }
-
-                // Bubble text heading
-                int styleButtonW = textStyleButton.MeasurePreferredWidth(Ui, 11, 86);
-                textStyleButton.Bounds = new Rectangle(x + w - styleButtonW, y + (textHeadH - styleButtonH) / 2,
-                    styleButtonW, styleButtonH);
-                textHeading.Bounds = new Rectangle(x, y, Math.Max(1, w - styleButtonW - Ui.Px(8)), textHeadH);
-                y += textHeadH + (useStacked ? sAfterTextHead : cAfterTextHead);
-
-                int afterInputGap = useStacked ? sAfterInput : cAfterInput;
-                int beforeCtaGap = useStacked ? sBeforeCta : cBeforeCta;
-
-                int inputH;
-                if (needsScroll)
-                {
-                    inputH = minInputH;
-                }
-                else
-                {
-                    int remainingForInput = viewH - y - afterInputGap - hintH - beforeCtaGap - ctaH;
-                    inputH = Math.Max(minInputH, remainingForInput);
-                }
-
-                input.Bounds = new Rectangle(x, y, w, inputH);
-                y += inputH + afterInputGap;
-
-                keysHint.Bounds = new Rectangle(x, y, w, hintH);
-                y += hintH + beforeCtaGap;
-
-                generate.Bounds = new Rectangle(x, y, w, ctaH);
-                y += ctaH;
-                totalContentH = y + Ui.Px(2);
             }
             finally
             {
-                editorViewport.ResumeLayout(false);
+                editorialScroll.ResumeLayout(false);
             }
+        }
 
-            if (needsScroll)
+        private void LayoutCopySection(int padX, int padTop, int headH, int gap, int stageH, int footH)
+        {
+            int w = Math.Max(40, copySection.Width - padX * 2);
+            int y = padTop;
+
+            int hintW = Ui.Measure(copyStepHint.Text, Ui.Fonts.Caption).Width + Ui.Px(4);
+            copyStepHint.Bounds = new Rectangle(padX + w - hintW, y, hintW, headH);
+            copyStepTitle.Bounds = new Rectangle(padX, y, Math.Max(40, copyStepHint.Left - padX - Ui.Px(4)), headH);
+            y += headH + gap;
+
+            generateButton.Bounds = new Rectangle(padX, y, w, stageH);
+            y += stageH + gap;
+
+            int saveW = savePngButton.MeasurePreferredWidth(Ui, 4, 56);
+            savePngButton.Bounds = new Rectangle(padX + w - saveW, y, saveW, footH);
+            int scW = Math.Min(Math.Max(Ui.Px(60), savePngButton.Left - padX - Ui.Px(8)),
+                shortcutButton.MeasurePreferredWidth(Ui, 4, 72));
+            shortcutButton.Bounds = new Rectangle(padX, y, scW, footH);
+        }
+
+        public void InvalidateAmbientMargins()
+        {
+            if (IsDisposed || !Visible || ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+            int w = ClientSize.Width;
+            int h = ClientSize.Height;
+
+            // Invalidate ONLY the exposed outer desk rims and inter-panel gutters (never opaque panel interiors)
+            if (shelfBand.Top > 0) Invalidate(new Rectangle(0, 0, w, shelfBand.Top));
+            if (shelfBand.Left > 0) Invalidate(new Rectangle(0, shelfBand.Top, shelfBand.Left, h - shelfBand.Top));
+            if (editorialSheet.Right < w) Invalidate(new Rectangle(editorialSheet.Right, shelfBand.Top, w - editorialSheet.Right, h - shelfBand.Top));
+            int spreadGapH = canvasPanel.Top - shelfBand.Bottom;
+            if (spreadGapH > 0) Invalidate(new Rectangle(shelfBand.Left, shelfBand.Bottom, shelfBand.Width, spreadGapH));
+            int colGapW = editorialSheet.Left - canvasPanel.Right;
+            if (colGapW > 0) Invalidate(new Rectangle(canvasPanel.Right, canvasPanel.Top, colGapW, Math.Max(canvasPanel.Height, editorialSheet.Height)));
+            int botTop = Math.Max(canvasPanel.Bottom, editorialSheet.Bottom);
+            if (botTop < h) Invalidate(new Rectangle(0, botTop, w, h - botTop));
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            // 1. Calm breathing monochrome paper/halftone desk field strictly outside occluded panels
+            Rectangle[] occluded = { shelfBand.Bounds, canvasPanel.Bounds, editorialSheet.Bounds };
+            motion.PaintBreathingField(e.Graphics, this, e.ClipRectangle, Theme.Paper, 15f, 54, 1.0f, true, 14, occluded);
+
+            // 2. Localized 6px monochrome halftone edge shadows ONLY outside right & bottom edges of main panels
+            int toneOff = Ui.Px(ClientSize.Width <= Ui.Px(980) || ClientSize.Height <= Ui.Px(640) ? 5 : 6);
+            Rectangle cb = canvasPanel.Bounds;
+            if (e.Graphics.IsVisible(new Rectangle(cb.Right, cb.Top, toneOff + 2, cb.Height + toneOff + 2)) ||
+                e.Graphics.IsVisible(new Rectangle(cb.Left, cb.Bottom, cb.Width + toneOff + 2, toneOff + 2)))
             {
-                editorViewport.HorizontalScroll.Enabled = false;
-                editorViewport.HorizontalScroll.Visible = false;
-                editorViewport.AutoScroll = true;
-                editorViewport.AutoScrollMinSize = new Size(0, totalContentH);
-                int maxScroll = Math.Max(0, totalContentH - viewH);
-                if (savedScroll > 0)
-                {
-                    editorViewport.AutoScrollPosition = new Point(0, Math.Min(savedScroll, maxScroll));
-                }
+                PaintHelper.DrawHalftoneEdgeShadow(e.Graphics, cb, toneOff, Ui.Factor);
             }
-        }
-
-        private void LayoutPreviewMount(bool compactH, bool tightH, int headerTop, int headerH, int ruleY)
-        {
-            int padX = Ui.Px(tightH ? 16 : 28);
-            int innerW = Math.Max(1, previewPane.Width - padX * 2);
-
-            bool hasMetrics = !String.IsNullOrEmpty(metricsBadge.Text);
-            Size metricSize = hasMetrics ? metricsBadge.MeasurePreferredSize(Ui) : Size.Empty;
-            if (hasMetrics)
+            Rectangle eb = editorialSheet.Bounds;
+            if (e.Graphics.IsVisible(new Rectangle(eb.Right, eb.Top, toneOff + 2, eb.Height + toneOff + 2)) ||
+                e.Graphics.IsVisible(new Rectangle(eb.Left, eb.Bottom, eb.Width + toneOff + 2, toneOff + 2)))
             {
-                int mw = Math.Min(metricSize.Width, Math.Max(Ui.Px(80), innerW - Ui.Px(70)));
-                metricsBadge.Bounds = new Rectangle(
-                    previewPane.Width - padX - mw,
-                    headerTop + (headerH - metricSize.Height) / 2,
-                    mw,
-                    metricSize.Height);
-                previewHeading.Bounds = new Rectangle(padX, headerTop, Math.Max(40, metricsBadge.Left - padX - Ui.Px(10)), headerH);
-            }
-            else
-            {
-                previewHeading.Bounds = new Rectangle(padX, headerTop, innerW, headerH);
+                PaintHelper.DrawHalftoneEdgeShadow(e.Graphics, eb, toneOff, Ui.Factor);
             }
 
-            mountRule.Bounds = new Rectangle(padX, ruleY, innerW, 1);
-
-            int stageTop = ruleY + 1;
-            int stageH = Math.Max(Ui.Px(40), previewPane.Height - stageTop);
-            preview.Bounds = new Rectangle(0, stageTop, previewPane.Width, stageH);
+            // 3. Decorative liquid ink wavefront overlay across desk margins & gutters
+            motion.PaintLiquidOverlay(e.Graphics, this);
         }
 
-        private void SchedulePreview(object sender, EventArgs e)
+        /* ── Real Library / Asset / Font Wiring (zero hardcoded demo assets) ── */
+        private void ReloadLibraryViews(Template preferredTemplate, Typeface preferredFont)
         {
-            dirty = true;
-            generate.Enabled = CanGenerate;
-            timer.Stop();
-            timer.Start();
+            Template nextTemplate = preferredTemplate ?? currentTemplate;
+            if (nextTemplate != null && !ContainsEntry(library.Templates, nextTemplate))
+                nextTemplate = FindByKey(library.Templates, nextTemplate.Key);
+            if (nextTemplate == null && library.Templates.Count > 0)
+                nextTemplate = library.Templates[0];
+
+            currentTemplate = nextTemplate;
+            assetStrip.Reload(library.Templates, currentTemplate);
+            currentTemplate = assetStrip.SelectedTemplate;
+            canvasAssetName.Text = currentTemplate != null ? currentTemplate.Name : "暂无素材";
+
+            Typeface nextFont = preferredFont ?? currentFont;
+            if (nextFont != null && !ContainsEntry(library.Fonts, nextFont))
+                nextFont = FindByKey(library.Fonts, nextFont.Key);
+            if (nextFont == null && library.Fonts.Count > 0)
+                nextFont = library.Fonts[0];
+            currentFont = nextFont;
+
+            RebuildFontChoiceItems(currentFont, false);
+            UpdateBubbleOverlay();
         }
 
-        private bool CanGenerate
+        private void RebuildFontChoiceItems(Typeface selected, bool animate)
         {
-            get { return templates.SelectedItem != null && fonts.SelectedItem != null && !String.IsNullOrWhiteSpace(input.Text); }
-        }
-
-        private void RefreshPreview()
-        {
-            timer.Stop();
-            dirty = false;
-            var template = templates.SelectedItem as Template;
-            preview.Picture = null;
-            if (result != null) { result.Dispose(); result = null; }
-            generate.Enabled = false;
-            SetMetrics("");
+            DisposeFontPreviewCache();
+            suppressFontEvents = true;
             try
             {
-                if (template != originalTemplate)
+                var items = new List<InkChoiceItem>();
+                int quickCount = Math.Min(3, library.Fonts.Count);
+                float[] tilts = { -3.5f, -2.1f, -4.2f };
+                float pxSize = Math.Max(11f, 13.5f * Ui.Factor);
+
+                for (int i = 0; i < quickCount; i++)
                 {
-                    if (original != null) original.Dispose();
-                    original = null;
-                    originalTemplate = null;
-                    if (template != null) original = Library.OpenImage(template.ImagePath);
-                    originalTemplate = template;
+                    Typeface tf = library.Fonts[i];
+                    Font previewFont = null;
+                    try
+                    {
+                        previewFont = new Font(tf.Family, pxSize, FontStyle.Bold, GraphicsUnit.Pixel);
+                        fontPreviewCache.Add(previewFont);
+                    }
+                    catch
+                    {
+                        try
+                        {
+                            previewFont = new Font(tf.Family, pxSize, FontStyle.Regular, GraphicsUnit.Pixel);
+                            fontPreviewCache.Add(previewFont);
+                        }
+                        catch { previewFont = null; }
+                    }
+
+                    items.Add(new InkChoiceItem
+                    {
+                        Key = tf.Key,
+                        Label = tf.Name,
+                        Glyph = InkChoiceGlyph.None,
+                        CustomFont = previewFont,
+                        TiltDeg = tilts[i % tilts.Length],
+                        VariantSeed = i
+                    });
                 }
-                preview.Picture = original;
-                if (template == null) SetStatus("请先添加一张图片素材。", StatusTone.Neutral);
-                else if (!CanGenerate) SetStatus("输入文字即可实时预览排版。", StatusTone.Neutral);
-                else
+
+                string quickKey = null;
+                if (selected != null)
                 {
-                    result = BubbleRenderer.Render(template, (Typeface)fonts.SelectedItem, input.Text, textStyle);
-                    preview.Picture = result.Bitmap;
-                    SetMetrics(String.Format("{0} 行 · {1} px", result.LineCount, result.FontSize));
-                    SetStatus("生成后可在聊天窗口或画图中粘贴。", StatusTone.Neutral);
-                    generate.Enabled = true;
+                    for (int i = 0; i < quickCount; i++)
+                    {
+                        if (String.Equals(library.Fonts[i].Key, selected.Key, StringComparison.OrdinalIgnoreCase))
+                        {
+                            quickKey = selected.Key;
+                            break;
+                        }
+                    }
                 }
+
+                fontChoiceGroup.SetItems(items, quickKey, animate);
+                if (quickKey == null && selected != null)
+                {
+                    // Selected custom font is outside first 3 -> clear hand circle on quick row
+                    fontChoiceGroup.SelectIndex(-1, false, false);
+                }
+
+                bool hasExtraFonts = library.Fonts.Count > 3;
+                moreFonts.Visible = hasExtraFonts;
+                moreFonts.BeginUpdate();
+                try
+                {
+                    moreFonts.Items.Clear();
+                    foreach (Typeface tf in library.Fonts) moreFonts.Items.Add(tf);
+                    if (selected != null) moreFonts.SelectedItem = selected;
+                    else if (moreFonts.Items.Count > 0) moreFonts.SelectedIndex = 0;
+                }
+                finally { moreFonts.EndUpdate(); }
+            }
+            finally
+            {
+                suppressFontEvents = false;
+            }
+            PerformSafeLayout();
+        }
+
+        private void DisposeFontPreviewCache()
+        {
+            for (int i = 0; i < fontPreviewCache.Count; i++)
+                fontPreviewCache[i].Dispose();
+            fontPreviewCache.Clear();
+        }
+
+        private static bool ContainsEntry<T>(IReadOnlyList<T> list, T item) where T : LibraryEntry
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (ReferenceEquals(list[i], item)) return true;
+            return false;
+        }
+
+        private static T FindByKey<T>(IReadOnlyList<T> list, string key) where T : LibraryEntry
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (String.Equals(list[i].Key, key, StringComparison.OrdinalIgnoreCase)) return list[i];
+            return null;
+        }
+
+        /* ── Tool, Font, Style & Asset Interaction Handlers ── */
+        private void OnToolChoiceChanged(object sender, EventArgs e)
+        {
+            string key = toolChoiceGroup.SelectedKey;
+            SetEditMode(String.Equals(key, "move", StringComparison.OrdinalIgnoreCase) ? CanvasEditMode.Move : CanvasEditMode.Text, false);
+        }
+
+        private void SetEditMode(CanvasEditMode next, bool syncControl)
+        {
+            if (currentMode == next && !syncControl) return;
+            currentMode = next;
+            preview.EditMode = next;
+            if (syncControl)
+                toolChoiceGroup.SelectKey(next == CanvasEditMode.Move ? "move" : "text", true);
+
+            if (next == CanvasEditMode.Move)
+                SetStatus("移动模式 · 在画布上按住气泡文字即可拖动，双击复位", StatusTone.Neutral);
+            else
+                SetStatus("加字模式 · 保留表情原色，文字已按气泡自动居中适配", StatusTone.Neutral);
+        }
+
+        private void OnFontChoiceChanged(object sender, EventArgs e)
+        {
+            if (suppressFontEvents) return;
+            string key = fontChoiceGroup.SelectedKey;
+            if (String.IsNullOrEmpty(key)) return;
+            Typeface picked = FindByKey(library.Fonts, key);
+            if (picked == null || ReferenceEquals(picked, currentFont)) return;
+            currentFont = picked;
+            if (moreFonts.Visible)
+            {
+                suppressFontEvents = true;
+                moreFonts.SelectedItem = currentFont;
+                suppressFontEvents = false;
+            }
+            SchedulePreview(this, EventArgs.Empty);
+        }
+
+        private void OnMoreFontsChanged(object sender, EventArgs e)
+        {
+            if (suppressFontEvents) return;
+            var picked = moreFonts.SelectedItem as Typeface;
+            if (picked == null || ReferenceEquals(picked, currentFont)) return;
+            currentFont = picked;
+
+            suppressFontEvents = true;
+            try
+            {
+                bool inTop3 = false;
+                for (int i = 0; i < Math.Min(3, library.Fonts.Count); i++)
+                {
+                    if (ReferenceEquals(library.Fonts[i], picked))
+                    {
+                        fontChoiceGroup.SelectIndex(i, true, false);
+                        inTop3 = true;
+                        break;
+                    }
+                }
+                if (!inTop3) fontChoiceGroup.SelectIndex(-1, false, false);
+            }
+            finally { suppressFontEvents = false; }
+            SchedulePreview(this, EventArgs.Empty);
+        }
+
+        private void OnAssetSelected(object sender, EventArgs e)
+        {
+            currentTemplate = assetStrip.SelectedTemplate;
+            canvasAssetName.Text = currentTemplate != null ? currentTemplate.Name : "暂无素材";
+            UpdateBubbleOverlay();
+            RefreshPreview();
+        }
+
+        private void OnAssetMoveRequested(Template template, int newIndex)
+        {
+            try
+            {
+                library.MoveTemplate(template, newIndex);
+                assetStrip.Reload(library.Templates, currentTemplate);
+                SetStatus(String.Format("素材顺序已保存：「{0}」已移至第 {1} 格。", template.Name, newIndex + 1), StatusTone.Success);
             }
             catch (Exception error)
             {
-                SetStatus(error.Message, StatusTone.Error);
+                assetStrip.Reload(library.Templates, currentTemplate);
+                SetStatus("调整顺序失败：" + error.Message, StatusTone.Error);
             }
         }
 
-        private void SetMetrics(string text)
+        private void OnQuickColorPicked(Color picked)
         {
-            bool show = !String.IsNullOrEmpty(text);
-            metricsBadge.Text = text;
-            metricsBadge.Visible = show;
-            if (IsHandleCreated)
+            bool outlineOn = textStyle.OutlineEnabled;
+            Color outlineColor = textStyle.Outline;
+            // Choosing pure white fill with outline off -> automatically enable ink outline for legibility
+            if (picked.R > 240 && picked.G > 240 && picked.B > 240 && !outlineOn)
             {
-                bool compactH = ClientSize.Height < Ui.Px(540);
-                bool tightH = ClientSize.Height < Ui.Px(430);
-                int headerPadTop = Ui.Px(tightH ? 10 : (compactH ? 14 : 18));
-                int titleH = Ui.LineHeight(Ui.Fonts.Title, tightH ? 2 : 4);
-                int ruleY = headerPadTop + titleH + Ui.Px(tightH ? 8 : (compactH ? 10 : 14));
-                LayoutPreviewMount(compactH, tightH, headerPadTop, titleH, ruleY);
+                outlineOn = true;
+                outlineColor = Theme.Ink;
             }
+            ApplyTextStyle(new TextStyle(picked, outlineOn, outlineColor));
         }
 
-        private void GenerateAndCopy()
+        private void OnQuickStrokeChanged(object sender, EventArgs e)
         {
-            if (dirty) RefreshPreview();
-            if (result == null) return;
-            try
-            {
-                ImageClipboard.Copy(Handle, result.Bitmap);
-                SetStatus("已复制图片，可切换到目标窗口按 Ctrl+V 粘贴。", StatusTone.Success);
-            }
-            catch (Exception)
-            {
-                SetStatus("无法写入剪贴板，请稍后再点一次「生成并复制」。", StatusTone.Error);
-            }
+            int idx = strokeStrip.SelectedIndex;
+            TextStyle next;
+            if (idx == 0) next = new TextStyle(textStyle.Fill, false, textStyle.Outline);
+            else if (idx == 1) next = new TextStyle(textStyle.Fill, true, Color.White);
+            else next = new TextStyle(textStyle.Fill, true, Theme.Ink);
+            ApplyTextStyle(next);
         }
 
-        private void SetShortcutStatus(string message, bool error)
+        private void ApplyTextStyle(TextStyle next)
         {
-            SetStatus(message, error ? StatusTone.Error : StatusTone.Success);
+            textStyle = next;
+            SyncStyleControls();
+            RefreshPreview();
+            try { textStyle.Save(library.UserDirectory); }
+            catch (Exception error) { SetStatus("本次已应用，保存样式失败。" + error.Message, StatusTone.Error); }
+        }
+
+        private void SyncStyleControls()
+        {
+            colorSwatches.ActiveColor = textStyle.Fill;
+            if (!textStyle.OutlineEnabled)
+                strokeStrip.SelectedIndex = 0;
+            else if (textStyle.Outline.R > 180 && textStyle.Outline.G > 180 && textStyle.Outline.B > 180)
+                strokeStrip.SelectedIndex = 1;
+            else
+                strokeStrip.SelectedIndex = 2;
         }
 
         private void OpenTextStyle(object sender, EventArgs e)
@@ -631,54 +1032,288 @@ namespace EmojiGenerator
             using (var dialog = new TextStyleDialog(textStyle))
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                textStyle = dialog.Style;
-                RefreshPreview();
-                try { textStyle.Save(library.UserDirectory); }
-                catch (Exception error) { SetStatus("本次已应用，保存样式失败。" + error.Message, StatusTone.Error); }
+                ApplyTextStyle(dialog.Style);
             }
         }
 
-        private void SetStatus(string message, StatusTone tone)
+        /* ── Real Bubble Position Editing & Canvas Direct Manipulation ── */
+        private RectangleF? CurrentBubbleOverride()
         {
-            status.SetMessage(message, tone);
+            if (currentTemplate == null) return null;
+            PointF off;
+            if (!bubbleOffsets.TryGetValue(currentTemplate.Key, out off)) return null;
+            if (Math.Abs(off.X) < 1e-4f && Math.Abs(off.Y) < 1e-4f) return null;
+            RectangleF b = currentTemplate.Bubble;
+            float nx = Math.Max(0f, Math.Min(1f - b.Width, b.X + off.X));
+            float ny = Math.Max(0f, Math.Min(1f - b.Height, b.Y + off.Y));
+            return new RectangleF(nx, ny, b.Width, b.Height);
+        }
+
+        private RectangleF CurrentActiveBubble()
+        {
+            if (currentTemplate == null) return RectangleF.Empty;
+            RectangleF? ov = CurrentBubbleOverride();
+            return ov.HasValue ? ov.Value : currentTemplate.Bubble;
+        }
+
+        private void UpdateBubbleOverlay()
+        {
+            if (currentTemplate == null)
+            {
+                preview.ActiveBubble = RectangleF.Empty;
+                resetOffsetButton.Enabled = false;
+                UpdateCanvasReadout();
+                return;
+            }
+            preview.Ellipse = currentTemplate.Ellipse;
+            preview.ActiveBubble = CurrentActiveBubble();
+            resetOffsetButton.Enabled = CurrentBubbleOverride().HasValue;
+            UpdateCanvasReadout();
+        }
+
+        private void OnCanvasBubbleTextClicked(object sender, EventArgs e)
+        {
+            input.FocusInput();
+            input.SelectAll();
+        }
+
+        private void OnCanvasBubbleMoved(RectangleF movedBubble)
+        {
+            if (currentTemplate == null) return;
+            float dx = movedBubble.X - currentTemplate.Bubble.X;
+            float dy = movedBubble.Y - currentTemplate.Bubble.Y;
+            bubbleOffsets[currentTemplate.Key] = new PointF(dx, dy);
+            resetOffsetButton.Enabled = Math.Abs(dx) > 0.002f || Math.Abs(dy) > 0.002f;
+            UpdateCanvasReadout();
+            bubblePositionPending = true;
+            if (!dragRenderTimer.Enabled) dragRenderTimer.Start();
+        }
+
+        private void OnCanvasBubbleMoveCommitted(object sender, EventArgs e)
+        {
+            RefreshPendingPreview();
+        }
+
+        private void ResetCurrentBubbleOffset()
+        {
+            if (currentTemplate == null) return;
+            bubbleOffsets.Remove(currentTemplate.Key);
+            UpdateBubbleOverlay();
+            RefreshPreview();
+            SetStatus("已将气泡文字位置复位到默认中心。", StatusTone.Neutral);
+        }
+
+        private void UpdateCanvasReadout()
+        {
+            string posText = "气泡居中";
+            if (currentTemplate != null)
+            {
+                PointF off;
+                if (bubbleOffsets.TryGetValue(currentTemplate.Key, out off) &&
+                    (Math.Abs(off.X) > 0.002f || Math.Abs(off.Y) > 0.002f))
+                {
+                    int px = (int)Math.Round(off.X * (original != null ? original.Width : 800));
+                    int py = (int)Math.Round(off.Y * (original != null ? original.Height : 800));
+                    posText = String.Format("偏移 {0}{1},{2}{3}", px >= 0 ? "+" : "", px, py >= 0 ? "+" : "", py);
+                }
+            }
+            if (result != null && result.LineCount > 0)
+                canvasReadout.Text = String.Format("{0}行 {1}px · {2}", result.LineCount, result.FontSize, posText);
+            else
+                canvasReadout.Text = posText;
+
+            if (IsHandleCreated && canvasPanel.FooterDividerY > 0)
+            {
+                bool compact = ClientSize.Width <= Ui.Px(980) || ClientSize.Height <= Ui.Px(640);
+                int bw = Math.Max(2, Ui.Px(2));
+                int padX = Ui.Px(compact ? 12 : 16);
+                int footTop = canvasPanel.FooterDividerY + 1;
+                int footInnerH = Math.Max(16, canvasPanel.Height - bw - footTop);
+                LayoutCanvasFooterStrip(bw, padX, footTop, footInnerH);
+            }
+        }
+
+        /* ── Preview Rendering, Copy & PNG Export (100% pure bitmap, zero decorative ripples) ── */
+        private bool CanGenerate
+        {
+            get { return currentTemplate != null && currentFont != null && !String.IsNullOrWhiteSpace(input.Text); }
+        }
+
+        private void SchedulePreview(object sender, EventArgs e)
+        {
+            dirty = true;
+            generateButton.Enabled = CanGenerate;
+            savePngButton.Enabled = CanGenerate;
+            previewTimer.Stop();
+            previewTimer.Start();
+        }
+
+        private void RefreshPreview()
+        {
+            previewTimer.Stop();
+            dragRenderTimer.Stop();
+            dirty = false;
+            bubblePositionPending = false;
+
+            Template template = currentTemplate;
+            RenderedImage previousResult = result;
+            Bitmap previousOriginal = null;
+            result = null;
+            Bitmap nextPicture = null;
+            bool nextEnabled = false;
+
+            try
+            {
+                if (template != originalTemplate)
+                {
+                    previousOriginal = original;
+                    original = null;
+                    originalTemplate = null;
+                    if (template != null) original = Library.OpenImage(template.ImagePath);
+                    originalTemplate = template;
+                }
+
+                nextPicture = original;
+                UpdateBubbleOverlay();
+
+                if (template == null)
+                {
+                    SetStatus("请先导入一张图片素材。", StatusTone.Neutral);
+                }
+                else if (currentFont == null)
+                {
+                    SetStatus("请先选择或导入一种字体。", StatusTone.Neutral);
+                }
+                else if (!CanGenerate)
+                {
+                    SetStatus("输入气泡台词即可实时预览排版。", StatusTone.Neutral);
+                }
+                else
+                {
+                    result = BubbleRenderer.Render(template, currentFont, input.Text, textStyle, CurrentBubbleOverride(), original);
+                    nextPicture = result.Bitmap;
+                    nextEnabled = true;
+                    SetStatus(currentMode == CanvasEditMode.Move
+                        ? "移动模式 · 拖动气泡可微调落点，完成后点「复制表情」"
+                        : "就绪 · 保留表情原色，按 Ctrl+Enter 或点「复制表情」即可粘贴", StatusTone.Neutral);
+                }
+            }
+            catch (Exception error)
+            {
+                SetStatus(error.Message, StatusTone.Error);
+            }
+
+            preview.Picture = nextPicture;
+            if (previousResult != null) previousResult.Dispose();
+            if (previousOriginal != null) previousOriginal.Dispose();
+            generateButton.Enabled = nextEnabled;
+            savePngButton.Enabled = nextEnabled;
+            UpdateCanvasReadout();
+        }
+
+        private void RefreshPendingPreview()
+        {
+            dragRenderTimer.Stop();
+            if (dirty)
+            {
+                RefreshPreview();
+                return;
+            }
+            if (!bubblePositionPending) return;
+            bubblePositionPending = false;
+            if (result == null) return;
+
+            RenderedImage previous = result;
+            try
+            {
+                result = previous.AtPosition(original, CurrentActiveBubble());
+                preview.Picture = result.Bitmap;
+            }
+            catch (Exception error)
+            {
+                if (result != previous) result.Dispose();
+                result = null;
+                preview.Picture = original;
+                generateButton.Enabled = false;
+                savePngButton.Enabled = false;
+                SetStatus(error.Message, StatusTone.Error);
+            }
+            finally { previous.Dispose(); }
+        }
+
+        private void GenerateAndCopy()
+        {
+            RefreshPendingPreview();
+            if (result == null) return;
+            try
+            {
+                ImageClipboard.Copy(Handle, result.Bitmap);
+                SetStatus("已复制高清图片，可切换到聊天窗口按 Ctrl+V 粘贴。", StatusTone.Success);
+            }
+            catch (Exception)
+            {
+                SetStatus("无法写入剪贴板，请稍后再点一次「复制表情」。", StatusTone.Error);
+            }
+        }
+
+        private void SaveAsPng()
+        {
+            RefreshPendingPreview();
+            if (result == null) return;
+            using (var dialog = new SaveFileDialog
+            {
+                Title = "另存表情图片",
+                Filter = "PNG 图片|*.png",
+                FileName = (currentTemplate != null ? currentTemplate.Name : "表情包") + ".png"
+            })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    result.Bitmap.Save(dialog.FileName, ImageFormat.Png);
+                    SetStatus("已另存为 PNG：" + Path.GetFileName(dialog.FileName), StatusTone.Success);
+                }
+                catch (Exception error)
+                {
+                    SetStatus("保存 PNG 失败：" + error.Message, StatusTone.Error);
+                }
+            }
+        }
+
+        private void ImportTemplateQuick(object sender, EventArgs e)
+        {
+            Template added = AssetImport.PickTemplate(this, library);
+            if (added != null)
+            {
+                ReloadLibraryViews(added, currentFont);
+                RefreshPreview();
+                SetStatus("已导入新素材「" + added.Name + "」。", StatusTone.Success);
+            }
         }
 
         private void ManageLibrary(object sender, EventArgs e)
         {
-            var template = templates.SelectedItem as Template;
-            var font = fonts.SelectedItem as Typeface;
-            using (var dialog = new LibraryDialog(library, template, font))
+            using (var dialog = new LibraryDialog(library, currentTemplate, currentFont))
             {
                 bool confirmed = dialog.ShowDialog(this) == DialogResult.OK;
-                LoadPickers(confirmed ? dialog.SelectedTemplate : template, confirmed ? dialog.SelectedFont : font);
+                ReloadLibraryViews(confirmed ? dialog.SelectedTemplate : currentTemplate,
+                    confirmed ? dialog.SelectedFont : currentFont);
                 RefreshPreview();
             }
         }
 
-        private void LoadPickers(Template template, Typeface font)
-        {
-            LoadPicker(templates, library.Templates, template);
-            LoadPicker(fonts, library.Fonts, font);
-        }
-
-        private static void LoadPicker<T>(ComboBox picker, IReadOnlyList<T> entries, T selected) where T : LibraryEntry
-        {
-            picker.BeginUpdate();
-            try
-            {
-                picker.Items.Clear();
-                foreach (T item in entries) picker.Items.Add(item);
-                picker.SelectedItem = selected;
-                if (picker.SelectedIndex < 0 && picker.Items.Count > 0) picker.SelectedIndex = 0;
-            }
-            finally { picker.EndUpdate(); }
-        }
-
-        private void SelectAllText(object sender, KeyEventArgs e)
+        /* ── Keyboard Shortcuts (Never hijack text input; Esc exits input cleanly) ── */
+        private void OnInputKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Control && e.KeyCode == Keys.A)
             {
                 input.SelectAll();
+                e.SuppressKeyPress = true;
+            }
+            else if (e.KeyCode == Keys.Escape)
+            {
+                preview.Focus();
+                e.Handled = true;
                 e.SuppressKeyPress = true;
             }
         }
@@ -687,12 +1322,36 @@ namespace EmojiGenerator
         {
             if (keyData == (Keys.Control | Keys.Enter))
             {
-                GenerateAndCopy();
+                if (generateButton.Enabled || CanGenerate)
+                {
+                    generateButton.TriggerVisualPress();
+                    motion.TriggerRippleAtControl(generateButton, 0.92f);
+                    GenerateAndCopy();
+                }
                 return true;
             }
+
+            // Never hijack single-letter tool shortcuts while typing inside the text box or dropdown!
+            if (!input.InnerBox.Focused && !moreFonts.Focused)
+            {
+                if (keyData == Keys.V)
+                {
+                    SetEditMode(CanvasEditMode.Move, true);
+                    motion.TriggerRippleAtControl(toolChoiceGroup, 0.85f);
+                    return true;
+                }
+                if (keyData == Keys.T)
+                {
+                    SetEditMode(CanvasEditMode.Text, true);
+                    motion.TriggerRippleAtControl(toolChoiceGroup, 0.85f);
+                    return true;
+                }
+            }
+
             return base.ProcessCmdKey(ref message, keyData);
         }
 
+        /* ── Global Hotkey Wiring ── */
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
@@ -704,9 +1363,9 @@ namespace EmojiGenerator
         {
             bool temporary = hotkeys.Active.HasValue && hotkeys.Preferred.HasValue &&
                 !Nullable.Equals(hotkeys.Active, hotkeys.Preferred);
-            shortcutBadge.Text = hotkeys.Active.HasValue
-                ? hotkeys.Active.Value + (temporary ? " 临时快捷键" : " 替换选中文字") : "快捷键不可用";
-            shortcutBadge.DotColor = hotkeys.Active.HasValue && !temporary ? Theme.SuccessDot : Theme.WarningDot;
+            shortcutButton.Text = hotkeys.Active.HasValue
+                ? ("快捷键 " + hotkeys.Active.Value + (temporary ? "(临时)" : ""))
+                : "设置快捷键";
             if (hotkeys.Notice.Length > 0) SetStatus(hotkeys.Notice, StatusTone.Error);
             PerformSafeLayout();
         }
@@ -728,6 +1387,16 @@ namespace EmojiGenerator
             }
         }
 
+        private void SetShortcutStatus(string message, bool error)
+        {
+            SetStatus(message, error ? StatusTone.Error : StatusTone.Success);
+        }
+
+        private void SetStatus(string message, StatusTone tone)
+        {
+            status.SetMessage(message, tone);
+        }
+
         protected override void OnHandleDestroyed(EventArgs e)
         {
             hotkeys.Detach(Handle);
@@ -740,7 +1409,7 @@ namespace EmojiGenerator
             {
                 HotkeyBinding active = hotkeys.Active.Value;
                 if (shortcutDialog != null) shortcutDialog.CaptureCurrent(active);
-                else if (Enabled) selectionShortcut.Replace(templates.SelectedItem as Template, fonts.SelectedItem as Typeface, textStyle, active.Key);
+                else if (Enabled) selectionShortcut.Replace(currentTemplate, currentFont, textStyle, active.Key, CurrentBubbleOverride());
                 return;
             }
             base.WndProc(ref message);
@@ -750,8 +1419,11 @@ namespace EmojiGenerator
         {
             if (disposing)
             {
-                timer.Dispose();
+                previewTimer.Dispose();
+                dragRenderTimer.Dispose();
+                motion.Dispose();
                 previewMenu.Dispose();
+                DisposeFontPreviewCache();
                 preview.Picture = null;
                 if (result != null) result.Dispose();
                 if (original != null) original.Dispose();
