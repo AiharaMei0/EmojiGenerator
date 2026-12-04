@@ -67,13 +67,12 @@ namespace EmojiGenerator
         private readonly Label colorRowLabel = new Label();
         private readonly MangaSwatchStrip colorSwatches;
         private readonly Label strokeRowLabel = new Label();
-        private readonly MangaSegStrip strokeStrip;
+        private readonly MangaSwatchStrip strokeSwatches;
 
         private readonly SheetBreatheStrip sheetBreatheStrip;
 
         private readonly Panel copySection = new Panel();
         private readonly Label copyStepTitle = new Label();
-        private readonly Label copyStepHint = new Label();
         private readonly PaperCopyButton generateButton;
         private readonly MangaButton savePngButton;
         private readonly MangaButton shortcutButton;
@@ -122,15 +121,15 @@ namespace EmojiGenerator
 
             editorialSheet = new MangaSheetPanel(motion);
             clearTextButton = new MangaButton(motion, "清空", MangaButtonKind.Link) { AccessibleName = "清空文字" };
-            styleDialogButton = new MangaButton(motion, "颜色与描边…", MangaButtonKind.Link) { AccessibleName = "打开颜色与描边设置" };
+            styleDialogButton = new MangaButton(motion, "颜色与描边", MangaButtonKind.Outline) { AccessibleName = "打开颜色与描边设置" };
             fontChoiceGroup = new InkChoiceGroup(motion) { AccessibleName = "字体选择", ItemGapDip = 12 };
             colorSwatches = new MangaSwatchStrip(motion) { AccessibleName = "快速字色" };
-            strokeStrip = new MangaSegStrip(motion, new[] { "关", "白边", "墨边" }) { AccessibleName = "快速描边" };
+            strokeSwatches = new MangaSwatchStrip(motion, Color.Empty, Color.White, Theme.Ink) { AccessibleName = "快速描边（关闭、白边、墨边）" };
             sheetBreatheStrip = new SheetBreatheStrip(motion);
 
             generateButton = new PaperCopyButton(motion, "复制表情") { AccessibleName = "生成并复制" };
-            savePngButton = new MangaButton(motion, "另存 PNG", MangaButtonKind.Link) { AccessibleName = "另存为 PNG 图片" };
-            shortcutButton = new MangaButton(motion, "快捷键", MangaButtonKind.Link) { AccessibleName = "设置全局快捷键" };
+            savePngButton = new MangaButton(motion, "另存 PNG", MangaButtonKind.Outline) { AccessibleName = "另存为 PNG 图片" };
+            shortcutButton = new MangaButton(motion, "快捷键", MangaButtonKind.Outline) { AccessibleName = "设置全局快捷键" };
 
             // Register standard panels/controls for seamless unbroken liquid wave propagation
             AttachLiquidOverlay(
@@ -138,7 +137,7 @@ namespace EmojiGenerator
                 brandSeal, brandTitle, shelfStepTag, shelfStepHint,
                 canvasStepLabel, canvasAssetName, canvasReadout,
                 textStepTitle, textHintLabel, styleSectionTitle, fontRowLabel, colorRowLabel, strokeRowLabel,
-                copyStepTitle, copyStepHint);
+                copyStepTitle);
             editorialScroll.Paint += OnEditorialScrollPaint;
             preview.AttachMotion(motion);
 
@@ -154,8 +153,7 @@ namespace EmojiGenerator
 
             shelfBand.Controls.AddRange(new Control[] { mastheadCell, assetStrip, shelfActionsCell });
 
-            // Configure hero editing canvas ("② 画布")
-            SetupLabel(canvasStepLabel, "② 画布", Theme.Muted, Theme.Surface, ContentAlignment.MiddleLeft);
+            SetupLabel(canvasStepLabel, "画布", Theme.Muted, Theme.Surface, ContentAlignment.MiddleLeft);
             SetupLabel(canvasAssetName, "", Theme.Ink, Theme.Surface, ContentAlignment.MiddleLeft);
             SetupLabel(canvasReadout, "气泡居中", Theme.Muted, Theme.Surface, ContentAlignment.MiddleRight);
 
@@ -225,7 +223,7 @@ namespace EmojiGenerator
             fontChoiceGroup.SelectedIndexChanged += OnFontChoiceChanged;
             moreFonts.SelectedIndexChanged += OnMoreFontsChanged;
             colorSwatches.SwatchPicked += OnQuickColorPicked;
-            strokeStrip.SelectedIndexChanged += OnQuickStrokeChanged;
+            strokeSwatches.SwatchPicked += OnQuickStrokePicked;
 
             editorialScroll.Controls.AddRange(new Control[]
             {
@@ -233,21 +231,20 @@ namespace EmojiGenerator
                 styleSectionTitle, styleDialogButton,
                 fontRowLabel, fontChoiceGroup, moreFonts,
                 colorRowLabel, colorSwatches,
-                strokeRowLabel, strokeStrip
+                strokeRowLabel, strokeSwatches
             });
 
             copySection.BackColor = Theme.Surface;
             copySection.Margin = Padding.Empty;
             copySection.Padding = Padding.Empty;
             SetupLabel(copyStepTitle, "③ 复制表情", Theme.Ink, Theme.Surface, ContentAlignment.MiddleLeft);
-            SetupLabel(copyStepHint, "悬停轻抬 · 按下沉纸", Theme.Muted, Theme.Surface, ContentAlignment.MiddleRight);
             generateButton.Click += delegate { GenerateAndCopy(); };
             savePngButton.Click += delegate { SaveAsPng(); };
             shortcutButton.Click += OpenShortcutSettings;
 
             copySection.Controls.AddRange(new Control[]
             {
-                copyStepTitle, copyStepHint, generateButton, savePngButton, shortcutButton
+                copyStepTitle, generateButton, savePngButton, shortcutButton
             });
 
             editorialSheet.Controls.AddRange(new Control[]
@@ -379,11 +376,9 @@ namespace EmojiGenerator
             colorRowLabel.Font = Ui.Fonts.Label;
             colorSwatches.ScaleFactor = Ui.Factor;
             strokeRowLabel.Font = Ui.Fonts.Label;
-            strokeStrip.Font = Ui.Fonts.CaptionBold;
-            strokeStrip.ScaleFactor = Ui.Factor;
+            strokeSwatches.ScaleFactor = Ui.Factor;
 
             copyStepTitle.Font = Ui.Fonts.Section;
-            copyStepHint.Font = Ui.Fonts.Caption;
             generateButton.KeycapFont = Ui.Fonts.MonoSmall;
             generateButton.ScaleFactor = Ui.Factor;
             generateButton.Font = Ui.Fonts.ButtonPrimary;
@@ -507,7 +502,7 @@ namespace EmojiGenerator
             canvasPanel.HeaderDividerY = bw + topH;
             canvasPanel.FooterDividerY = canvasPanel.Height - bw - footH;
 
-            // Top bar: "② 画布 <name>" | [移动 V / 加字 T] | [复位位置]
+            // Top bar: "画布 <name>" | [移动 V / 加字 T] | [复位位置]
             int topY = bw;
             int resetW = resetOffsetButton.MeasurePreferredWidth(Ui, 8, compact ? 64 : 74);
             int resetH = Math.Min(topH - Ui.Px(8), Ui.Px(compact ? 28 : 30));
@@ -565,7 +560,7 @@ namespace EmojiGenerator
             int copyPadTop = Ui.Px(tight ? 7 : (compact ? 9 : 12));
             int copyPadBot = Ui.Px(tight ? 7 : (compact ? 9 : 12));
             int paperStageH = Ui.Px(tight ? 58 : (compact ? 64 : 78));
-            int copyFootH = Math.Max(Ui.LineHeight(Ui.Fonts.Caption, 4), Ui.Px(22));
+            int copyFootH = Math.Max(Ui.LineHeight(Ui.Fonts.Caption, 12), Ui.Px(28));
             int copyGap = Ui.Px(compact ? 6 : 8);
             int copyH = copyPadTop + copyHeadH + copyGap + paperStageH + copyGap + copyFootH + copyPadBot;
 
@@ -578,15 +573,15 @@ namespace EmojiGenerator
 
             int secPadY = Ui.Px(tight ? 7 : (compact ? 9 : 13));
             int headH = Ui.LineHeight(Ui.Fonts.Section, 2);
+            int styleHeadH = Math.Max(headH, Math.Max(Ui.LineHeight(Ui.Fonts.Caption, 12), Ui.Px(28)));
             int rowGap = Ui.Px(tight ? 5 : (compact ? 7 : 10));
             int minInputH = Ui.Px(tight ? 48 : (compact ? 56 : 82));
             int fontRowH = Ui.Px(compact ? 36 : 42);
             int moreFontH = showMoreFonts ? (moreFonts.Height + rowGap) : 0;
             int swatchRowH = Ui.Px(compact ? 28 : 30);
-            int strokeRowH = Ui.Px(compact ? 26 : 28);
 
             int textSecH = secPadY + headH + rowGap + minInputH + secPadY;
-            int styleSecH = secPadY + headH + rowGap + fontRowH + moreFontH + rowGap + swatchRowH + rowGap + strokeRowH + secPadY;
+            int styleSecH = secPadY + styleHeadH + rowGap + fontRowH + moreFontH + rowGap + swatchRowH + rowGap + swatchRowH + secPadY;
             int totalUpperNeeded = textSecH + 1 + styleSecH;
 
             int breatheH = 0;
@@ -659,11 +654,10 @@ namespace EmojiGenerator
                 editorialMidRuleY = y;
                 y += 1 + secPadY;
 
-                // Section B: "字形与墨色" + "颜色与描边…"
-                int dlgW = styleDialogButton.MeasurePreferredWidth(Ui, 4, 72);
-                styleDialogButton.Bounds = new Rectangle(padX + w - dlgW, y, dlgW, headH);
-                styleSectionTitle.Bounds = new Rectangle(padX, y, Math.Max(40, styleDialogButton.Left - padX - Ui.Px(6)), headH);
-                y += headH + rowGap;
+                int dlgW = styleDialogButton.MeasurePreferredWidth(Ui, 8, 86);
+                styleDialogButton.Bounds = new Rectangle(padX + w - dlgW, y, dlgW, styleHeadH);
+                styleSectionTitle.Bounds = new Rectangle(padX, y, Math.Max(40, styleDialogButton.Left - padX - Ui.Px(6)), styleHeadH);
+                y += styleHeadH + rowGap;
 
                 // Font row with independent hand-drawn ink circle
                 int lblW = Ui.Px(40);
@@ -683,11 +677,10 @@ namespace EmojiGenerator
                 colorSwatches.Bounds = new Rectangle(padX + w - swW, y, swW, swatchRowH);
                 y += swatchRowH + rowGap;
 
-                // Stroke toggle row
-                int segW = Math.Min(w - lblW - Ui.Px(4), strokeStrip.PreferredWidth(Ui));
-                strokeRowLabel.Bounds = new Rectangle(padX, y, lblW, strokeRowH);
-                strokeStrip.Bounds = new Rectangle(padX + w - segW, y, segW, strokeRowH);
-                y += strokeRowH + secPadY;
+                int strokeW = Math.Min(w - lblW - Ui.Px(4), strokeSwatches.PreferredWidth(Ui));
+                strokeRowLabel.Bounds = new Rectangle(padX, y, lblW, swatchRowH);
+                strokeSwatches.Bounds = new Rectangle(padX + w - strokeW, y, strokeW, swatchRowH);
+                y += swatchRowH + secPadY;
 
                 if (needScroll)
                 {
@@ -713,18 +706,16 @@ namespace EmojiGenerator
             int w = Math.Max(40, copySection.Width - padX * 2);
             int y = padTop;
 
-            int hintW = Ui.Measure(copyStepHint.Text, Ui.Fonts.Caption).Width + Ui.Px(4);
-            copyStepHint.Bounds = new Rectangle(padX + w - hintW, y, hintW, headH);
-            copyStepTitle.Bounds = new Rectangle(padX, y, Math.Max(40, copyStepHint.Left - padX - Ui.Px(4)), headH);
+            copyStepTitle.Bounds = new Rectangle(padX, y, w, headH);
             y += headH + gap;
 
             generateButton.Bounds = new Rectangle(padX, y, w, stageH);
             y += stageH + gap;
 
-            int saveW = savePngButton.MeasurePreferredWidth(Ui, 4, 56);
+            int saveW = savePngButton.MeasurePreferredWidth(Ui, 8, 76);
             savePngButton.Bounds = new Rectangle(padX + w - saveW, y, saveW, footH);
             int scW = Math.Min(Math.Max(Ui.Px(60), savePngButton.Left - padX - Ui.Px(8)),
-                shortcutButton.MeasurePreferredWidth(Ui, 4, 72));
+                shortcutButton.MeasurePreferredWidth(Ui, 8, 76));
             shortcutButton.Bounds = new Rectangle(padX, y, scW, footH);
         }
 
@@ -997,14 +988,9 @@ namespace EmojiGenerator
             ApplyTextStyle(new TextStyle(picked, outlineOn, outlineColor));
         }
 
-        private void OnQuickStrokeChanged(object sender, EventArgs e)
+        private void OnQuickStrokePicked(Color picked)
         {
-            int idx = strokeStrip.SelectedIndex;
-            TextStyle next;
-            if (idx == 0) next = new TextStyle(textStyle.Fill, false, textStyle.Outline);
-            else if (idx == 1) next = new TextStyle(textStyle.Fill, true, Color.White);
-            else next = new TextStyle(textStyle.Fill, true, Theme.Ink);
-            ApplyTextStyle(next);
+            ApplyTextStyle(new TextStyle(textStyle.Fill, !picked.IsEmpty, picked.IsEmpty ? textStyle.Outline : picked));
         }
 
         private void ApplyTextStyle(TextStyle next)
@@ -1019,12 +1005,7 @@ namespace EmojiGenerator
         private void SyncStyleControls()
         {
             colorSwatches.ActiveColor = textStyle.Fill;
-            if (!textStyle.OutlineEnabled)
-                strokeStrip.SelectedIndex = 0;
-            else if (textStyle.Outline.R > 180 && textStyle.Outline.G > 180 && textStyle.Outline.B > 180)
-                strokeStrip.SelectedIndex = 1;
-            else
-                strokeStrip.SelectedIndex = 2;
+            strokeSwatches.ActiveColor = textStyle.OutlineEnabled ? textStyle.Outline : Color.Empty;
         }
 
         private void OpenTextStyle(object sender, EventArgs e)

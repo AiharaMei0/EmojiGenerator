@@ -1610,7 +1610,7 @@ namespace EmojiGenerator
     }
 
     /// <summary>
-    /// Crisp 4-color ink swatches for quick text fill selection (plus full RGB dialog entry beside it).
+    /// Crisp ink swatches for quick color selection, with an optional crossed-out no-color swatch.
     /// Supports keyboard Left/Right/Up/Down focus navigation + Enter/Space apply, with smooth damped hover & press.
     /// </summary>
     internal sealed class MangaSwatchStrip : Control, IMotionControl
@@ -1619,16 +1619,11 @@ namespace EmojiGenerator
         private const float PressLambda = 28f;
 
         private readonly MotionEngine motion;
-        private readonly Color[] swatches =
-        {
-            Color.FromArgb(23, 23, 21),    // 墨黑
-            Color.FromArgb(201, 42, 42),   // 朱红
-            Color.FromArgb(29, 78, 216),   // 靛蓝
-            Color.FromArgb(255, 255, 255)  // 纸白
-        };
-        private readonly float[] hoverT = new float[4];
-        private readonly float[] pressT = new float[4];
-        private Rectangle[] rects = new Rectangle[4];
+        private static readonly Color SwatchRed = Color.FromArgb(201, 42, 42);
+        private readonly Color[] swatches;
+        private readonly float[] hoverT;
+        private readonly float[] pressT;
+        private readonly Rectangle[] rects;
         private Color activeColor = Color.Black;
         private int focusedIdx;
         private int hoveredIdx = -1;
@@ -1663,9 +1658,13 @@ namespace EmojiGenerator
 
         internal int FocusedIndex { get { return focusedIdx; } }
 
-        internal MangaSwatchStrip(MotionEngine motionEngine)
+        internal MangaSwatchStrip(MotionEngine motionEngine, params Color[] choices)
         {
             motion = motionEngine;
+            swatches = choices.Length == 0 ? new[] { Theme.Ink, SwatchRed, Color.FromArgb(29, 78, 216), Color.White } : choices;
+            hoverT = new float[swatches.Length];
+            pressT = new float[swatches.Length];
+            rects = new Rectangle[swatches.Length];
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
             TabStop = true;
@@ -1845,6 +1844,7 @@ namespace EmojiGenerator
 
         private static bool SameRgb(Color a, Color b)
         {
+            if (a.IsEmpty || b.IsEmpty) return a.IsEmpty && b.IsEmpty;
             if (a.R == b.R && a.G == b.G && a.B == b.B) return true;
             bool aBlack = a.R <= 26 && a.G <= 26 && a.B <= 26;
             bool bBlack = b.R <= 26 && b.G <= 26 && b.B <= 26;
@@ -1884,11 +1884,18 @@ namespace EmojiGenerator
                         g.DrawRectangle(op, outer.X, outer.Y, outer.Width, outer.Height);
                     }
                 }
-                using (var fb = new SolidBrush(swatches[i]))
+                bool isOff = swatches[i].IsEmpty;
+                using (var fb = new SolidBrush(isOff ? Theme.Surface : swatches[i]))
                 using (var bp = new Pen(Theme.Ink, Math.Max(1.3f, 1.5f * scaleFactor)))
                 {
                     g.FillRectangle(fb, box);
                     g.DrawRectangle(bp, box.X, box.Y, box.Width, box.Height);
+                }
+                if (isOff)
+                {
+                    float inset = 3f * scaleFactor;
+                    using (var slash = new Pen(SwatchRed, Math.Max(1.5f, 1.7f * scaleFactor)))
+                        g.DrawLine(slash, box.Left + inset, box.Bottom - inset, box.Right - inset, box.Top + inset);
                 }
             }
 
@@ -1897,209 +1904,6 @@ namespace EmojiGenerator
                 Rectangle fr = rects[focusedIdx];
                 PaintHelper.DrawFocusRing(g, RectangleF.Inflate(fr, 4f * scaleFactor, 4f * scaleFactor), 1f, scaleFactor);
             }
-
-            if (motion != null)
-                motion.PaintLiquidOverlay(g, this);
-        }
-    }
-
-    /// <summary>
-    /// Compact monochrome segmented toggle strip (e.g. 描边: 关 / 白边 / 墨边) with smooth damped hover sweep.
-    /// </summary>
-    internal sealed class MangaSegStrip : Control, IMotionControl
-    {
-        private const float HoverLambda = 20f;
-
-        private readonly MotionEngine motion;
-        private readonly string[] labels;
-        private readonly float[] hoverT;
-        private int selectedIndex;
-        private int hoveredIndex = -1;
-        private float scaleFactor = 1f;
-
-        internal event EventHandler SelectedIndexChanged;
-
-        internal int SelectedIndex
-        {
-            get { return selectedIndex; }
-            set
-            {
-                if (value < -1 || value >= labels.Length || selectedIndex == value) return;
-                selectedIndex = value;
-                Invalidate();
-            }
-        }
-
-        internal float ScaleFactor
-        {
-            get { return scaleFactor; }
-            set { scaleFactor = Math.Max(0.75f, value); Invalidate(); }
-        }
-
-        internal MangaSegStrip(MotionEngine motionEngine, string[] segmentLabels)
-        {
-            motion = motionEngine;
-            labels = segmentLabels;
-            hoverT = new float[labels.Length];
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
-                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
-            TabStop = true;
-            BackColor = Theme.Surface;
-            Cursor = Cursors.Hand;
-            if (motion != null)
-            {
-                motion.RegisterOverlayTarget(this);
-                motion.RegisterAnimated(this);
-            }
-        }
-
-        internal int PreferredWidth(UiScale ui)
-        {
-            int pad = ui.Px(11);
-            int w = 4;
-            for (int i = 0; i < labels.Length; i++)
-                w += ui.Measure(labels[i], Font).Width + pad * 2;
-            return Math.Max(ui.Px(96), w);
-        }
-
-        public bool AdvanceMotion(float dtSeconds, long nowMs)
-        {
-            bool dirty = false;
-            bool reduced = MotionSettings.ReducedMotion;
-            for (int i = 0; i < labels.Length; i++)
-            {
-                float target = i == hoveredIndex ? 1f : 0f;
-                float next = reduced ? target : MotionCurves.Damp(hoverT[i], target, HoverLambda, dtSeconds, 0.004f);
-                if (Math.Abs(next - hoverT[i]) > 1e-4f)
-                {
-                    hoverT[i] = next;
-                    dirty = true;
-                }
-            }
-            if (dirty) Invalidate();
-            return dirty;
-        }
-
-        private Rectangle CellRect(int index)
-        {
-            int innerW = Math.Max(1, Width - 4);
-            int x0 = 2 + innerW * index / labels.Length;
-            int x1 = 2 + innerW * (index + 1) / labels.Length;
-            return new Rectangle(x0, 2, Math.Max(1, x1 - x0), Math.Max(1, Height - 4));
-        }
-
-        private int Hit(Point pt)
-        {
-            for (int i = 0; i < labels.Length; i++)
-            {
-                if (CellRect(i).Contains(pt)) return i;
-            }
-            return -1;
-        }
-
-        protected override void OnMouseMove(MouseEventArgs e)
-        {
-            base.OnMouseMove(e);
-            int idx = Hit(e.Location);
-            if (idx != hoveredIndex)
-            {
-                hoveredIndex = idx;
-                if (motion != null) motion.RequestAnimationFrame();
-                Invalidate();
-            }
-        }
-
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            base.OnMouseLeave(e);
-            hoveredIndex = -1;
-            if (motion != null) motion.RequestAnimationFrame();
-            Invalidate();
-        }
-
-        protected override void OnMouseDown(MouseEventArgs e)
-        {
-            base.OnMouseDown(e);
-            if (e.Button != MouseButtons.Left) return;
-            Focus();
-            int idx = Hit(e.Location);
-            if (idx >= 0 && idx != selectedIndex)
-            {
-                selectedIndex = idx;
-                Invalidate();
-                if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty);
-            }
-        }
-
-        protected override bool IsInputKey(Keys keyData)
-        {
-            if (keyData == Keys.Left || keyData == Keys.Right) return true;
-            return base.IsInputKey(keyData);
-        }
-
-        protected override void OnKeyDown(KeyEventArgs e)
-        {
-            base.OnKeyDown(e);
-            if (e.KeyCode == Keys.Left)
-            {
-                selectedIndex = selectedIndex <= 0 ? labels.Length - 1 : selectedIndex - 1;
-                Invalidate();
-                if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty);
-                e.Handled = true;
-            }
-            else if (e.KeyCode == Keys.Right)
-            {
-                selectedIndex = selectedIndex >= labels.Length - 1 ? 0 : selectedIndex + 1;
-                Invalidate();
-                if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty);
-                e.Handled = true;
-            }
-        }
-
-        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
-        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var bg = new SolidBrush(Theme.Surface)) g.FillRectangle(bg, ClientRectangle);
-
-            for (int i = 0; i < labels.Length; i++)
-            {
-                Rectangle r = CellRect(i);
-                bool active = i == selectedIndex;
-                float ht = hoverT[i];
-
-                if (active)
-                {
-                    using (var ab = new SolidBrush(Theme.Ink)) g.FillRectangle(ab, r);
-                }
-                else if (ht > 0.02f)
-                {
-                    using (var hb = new SolidBrush(Color.FromArgb((int)Math.Round(ht * 255f), Theme.SurfaceHover)))
-                        g.FillRectangle(hb, r);
-                    float pad = Math.Max(3f, 4f * scaleFactor);
-                    float sw = Math.Max(2f, (r.Width - pad * 2f) * ht);
-                    using (var sp = new Pen(Theme.Ink, Math.Max(1.3f, 1.5f * scaleFactor)))
-                        g.DrawLine(sp, r.Left + pad, r.Bottom - 2f, r.Left + pad + sw, r.Bottom - 2f);
-                }
-
-                if (i > 0)
-                {
-                    using (var dp = new Pen(Theme.Divider, 1f))
-                        g.DrawLine(dp, r.Left, r.Top, r.Left, r.Bottom);
-                }
-
-                TextRenderer.DrawText(g, labels[i], Font, r, active ? Theme.Surface : Theme.Ink,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-            }
-
-            using (var bp = new Pen(Theme.Ink, Math.Max(1.4f, 1.5f * scaleFactor)))
-                g.DrawRectangle(bp, 1.5f, 1.5f, Math.Max(2f, Width - 3f), Math.Max(2f, Height - 3f));
-
-            if (Focused && ShowFocusCues)
-                PaintHelper.DrawFocusRing(g, new RectangleF(1f, 1f, Math.Max(4f, Width - 2f), Math.Max(4f, Height - 2f)), 1f, scaleFactor);
 
             if (motion != null)
                 motion.PaintLiquidOverlay(g, this);
