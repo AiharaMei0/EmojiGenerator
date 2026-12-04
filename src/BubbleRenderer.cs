@@ -11,12 +11,29 @@ namespace EmojiGenerator
         internal readonly Bitmap Bitmap;
         internal readonly int FontSize;
         internal readonly int LineCount;
+        private readonly Action<Bitmap, RectangleF> drawCaption;
 
-        internal RenderedImage(Bitmap bitmap, int fontSize, int lineCount)
+        internal RenderedImage(Bitmap bitmap, int fontSize, int lineCount, Action<Bitmap, RectangleF> drawCaption = null)
         {
             Bitmap = bitmap;
             FontSize = fontSize;
             LineCount = lineCount;
+            this.drawCaption = drawCaption;
+        }
+
+        internal RenderedImage AtPosition(Bitmap original, RectangleF normalizedBubble)
+        {
+            Bitmap bitmap = (Bitmap)original.Clone();
+            try
+            {
+                if (drawCaption != null) drawCaption(bitmap, normalizedBubble);
+                return new RenderedImage(bitmap, FontSize, LineCount, drawCaption);
+            }
+            catch
+            {
+                bitmap.Dispose();
+                throw;
+            }
         }
 
         public void Dispose() { Bitmap.Dispose(); }
@@ -80,14 +97,26 @@ namespace EmojiGenerator
 
         internal static RenderedImage Render(Template template, Typeface typeface, string input, TextStyle style)
         {
+            return Render(template, typeface, input, style, null);
+        }
+
+        internal static RenderedImage Render(Template template, Typeface typeface, string input, TextStyle style, RectangleF? bubbleOverride)
+        {
+            return Render(template, typeface, input, style, bubbleOverride, null);
+        }
+
+        internal static RenderedImage Render(Template template, Typeface typeface, string input, TextStyle style,
+            RectangleF? bubbleOverride, Bitmap original)
+        {
             string text = input.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\t", "    ").Trim();
             if (text.Length > TextLimit)
                 throw new InvalidOperationException("文字太长，请缩短后再生成。");
-            Bitmap bitmap = Library.OpenImage(template.ImagePath);
+            Bitmap bitmap = original == null ? Library.OpenImage(template.ImagePath) : (Bitmap)original.Clone();
             try
             {
                 if (text.Length == 0) return new RenderedImage(bitmap, 0, 0);
-                RectangleF bubble = template.PixelBubble(bitmap.Size);
+                RectangleF bubbleNorm = bubbleOverride.HasValue ? bubbleOverride.Value : template.Bubble;
+                RectangleF bubble = PixelBounds(bitmap, bubbleNorm);
                 var paragraphs = new List<Paragraph>();
                 int offset = 0;
                 foreach (string part in text.Split('\n'))
@@ -97,6 +126,8 @@ namespace EmojiGenerator
                     offset += paragraph.Count + 1;
                 }
 
+                Layout layout;
+                int size;
                 using (Graphics graphics = Graphics.FromImage(bitmap))
                 using (StringFormat format = (StringFormat)StringFormat.GenericTypographic.Clone())
                 {
@@ -106,8 +137,7 @@ namespace EmojiGenerator
                     int minimum = Math.Max(6, (int)Math.Min(Math.Min(bitmap.Width, bitmap.Height) * .018f,
                         Math.Min(bubble.Width, bubble.Height) * .10f));
                     int maximum = (int)(bubble.Height * .72f);
-                    Layout layout;
-                    int size = ChooseSize(graphics, typeface, format, paragraphs, bubble, template.Ellipse,
+                    size = ChooseSize(graphics, typeface, format, paragraphs, bubble, template.Ellipse,
                         minimum, maximum, false, style.OutlineEnabled, out layout);
                     if (layout == null)
                         size = ChooseSize(graphics, typeface, format, paragraphs, bubble, template.Ellipse,
@@ -115,28 +145,47 @@ namespace EmojiGenerator
                     if (layout == null)
                         throw new InvalidOperationException("文字放不进这个气泡。请缩短内容或减少手动换行。");
 
-                    float center = bubble.Left + bubble.Width / 2;
-                    float y = bubble.Top + (bubble.Height - layout.LineHeight - (layout.Rows - 1) * layout.Step) / 2;
-                    using (Font font = typeface.At(size))
-                    using (Brush ink = new SolidBrush(style.Fill))
-                    {
-                        format.Alignment = StringAlignment.Center;
-                        if (style.OutlineEnabled)
-                        {
-                            Rectangle area = Rectangle.Intersect(Rectangle.Ceiling(bubble), new Rectangle(Point.Empty, bitmap.Size));
-                            using (Brush white = new SolidBrush(Color.White))
-                                TextOutline.Draw(graphics, area, TextStyle.OutlineRadius(size), style.Outline,
-                                    mask => DrawLines(mask, layout, font, white, format, center, y));
-                        }
-                        DrawLines(graphics, layout, font, ink, format, center, y);
-                    }
-                    return new RenderedImage(bitmap, size, layout.Rows);
                 }
+                // 平移只改变起笔坐标。保留本次断行和字号，按目标的真实像素坐标重画。
+                Action<Bitmap, RectangleF> drawCaption = (target, bounds) =>
+                    DrawCaption(target, PixelBounds(target, bounds), layout, typeface, size, style);
+                drawCaption(bitmap, bubbleNorm);
+                return new RenderedImage(bitmap, size, layout.Rows, drawCaption);
             }
             catch
             {
                 bitmap.Dispose();
                 throw;
+            }
+        }
+
+        private static RectangleF PixelBounds(Bitmap bitmap, RectangleF normalized)
+        {
+            return new RectangleF(normalized.X * bitmap.Width, normalized.Y * bitmap.Height,
+                normalized.Width * bitmap.Width, normalized.Height * bitmap.Height);
+        }
+
+        private static void DrawCaption(Bitmap bitmap, RectangleF bubble, Layout layout, Typeface typeface, int size, TextStyle style)
+        {
+            float center = bubble.Left + bubble.Width / 2;
+            float y = bubble.Top + (bubble.Height - layout.LineHeight - (layout.Rows - 1) * layout.Step) / 2;
+            using (Graphics graphics = Graphics.FromImage(bitmap))
+            using (StringFormat format = (StringFormat)StringFormat.GenericTypographic.Clone())
+            using (Font font = typeface.At(size))
+            using (Brush ink = new SolidBrush(style.Fill))
+            {
+                graphics.PageUnit = GraphicsUnit.Pixel;
+                graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                format.FormatFlags |= StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces;
+                format.Alignment = StringAlignment.Center;
+                if (style.OutlineEnabled)
+                {
+                    Rectangle area = Rectangle.Intersect(Rectangle.Ceiling(bubble), new Rectangle(Point.Empty, bitmap.Size));
+                    using (Brush white = new SolidBrush(Color.White))
+                        TextOutline.Draw(graphics, area, TextStyle.OutlineRadius(size), style.Outline,
+                            mask => DrawLines(mask, layout, font, white, format, center, y));
+                }
+                DrawLines(graphics, layout, font, ink, format, center, y);
             }
         }
 

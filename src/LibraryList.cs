@@ -9,7 +9,7 @@ namespace EmojiGenerator
     internal sealed class LibraryList : ListBox
     {
         private const string DragFormat = "EmojiGenerator.LibraryEntry";
-        private static readonly Color RowHoverBg = Color.FromArgb(245, 241, 233);
+        private static readonly Color RowHoverBg = Theme.SurfaceHover;
         private Point mouseStart;
         private int mouseIndex = -1;
         private int draggedIndex = -1;
